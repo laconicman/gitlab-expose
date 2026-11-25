@@ -11,6 +11,7 @@ name: gitlab-expose
 services:
   gitlab:
     image: gitlab/gitlab-ce:19.6.2-ce.0
+    container_name: gitlab              # docs/scripts refer to it as `gitlab`, not the generated name
     hostname: ${GITLAB_DOMAIN}
     restart: always
     shm_size: "256m"                 # omnibus requirement — do not remove
@@ -35,7 +36,7 @@ services:
           "Connection" => "$connection_upgrade"
         }
         # recover the real visitor IP from X-Forwarded-For (cloudflared appends it last)
-        gitlab_rails['nginx']['real_ip_trusted_addresses'] = ['127.0.0.0/8', '::1']
+        gitlab_rails['nginx']['real_ip_trusted_addresses'] = ['127.0.0.0/8', '::1', '172.16.0.0/12', '192.168.0.0/16', '10.0.0.0/8']
         gitlab_rails['nginx']['real_ip_header'] = 'X-Forwarded-For'
         gitlab_rails['nginx']['real_ip_recursive'] = 'on'
         # Rails-side trusted proxies: cloudflared hits the published port via docker-proxy,
@@ -58,6 +59,7 @@ services:
         sidekiq['max_concurrency'] = 10     # default 50/25 is too fat for this box
         sidekiq['metrics_enabled'] = false
         prometheus_monitoring['enable'] = false   # umbrella: prometheus + all exporters
+        prometheus['enable'] = false               # belt & suspenders if the umbrella key drifts
         alertmanager['enable'] = false
         gitlab_exporter['enable'] = false
         node_exporter['enable'] = false
@@ -72,7 +74,7 @@ services:
       GITLAB_PRODUCT_USAGE_DATA_ENABLED: "false"   # no telemetry
     ports:
       - "127.0.0.1:8081:80"   # HTTP endpoint — reached ONLY by cloudflared / tailscale serve
-      - "127.0.0.1:2222:22"   # gitlab-sshd — git-over-SSH for LAN/tailnet clients
+      - "2222:22"             # gitlab-sshd — git-over-SSH on LAN/tailnet (key-only auth)
     volumes:
       - gitlab_config:/etc/gitlab
       - gitlab_logs:/var/log/gitlab

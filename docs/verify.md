@@ -12,7 +12,7 @@ sudo docker exec gitlab gitlab-ctl status  # all services run
 sudo cat /etc/gitlab/initial_root_password # one-time root password (file is deleted after first login change)
 sudo cloudflared tunnel list               # gitlab tunnel present
 systemctl is-active cloudflared            # active
-curl -sI http://127.0.0.1:8081 | head -1    # 302 → /users/sign_in (plain HTTP backend alive)
+curl -sI -H "Host: ${GITLAB_DOMAIN}" http://127.0.0.1:8081 | head -1   # 302 → sign_in (Host header needed — GitLab blocks unknown hosts)
 systemctl is-enabled cloudflared docker    # both enabled
 ```
 

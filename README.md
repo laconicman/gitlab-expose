@@ -54,8 +54,8 @@ Then on this Mac:
 
 ```bash
 scp -r ~/Documents/Code/gitlab-expose nb:
-ssh nb 'cd gitlab-expose && cp .env.example .env'
-# edit .env on pac-audit: GITLAB_DOMAIN=git.<your-domain>
+ssh nb 'cd gitlab-expose && cp gitlab/.env.example gitlab/.env'
+# edit gitlab/.env on pac-audit: GITLAB_DOMAIN=git.<your-domain>
 ssh nb 'cd gitlab-expose && bash scripts/pac-audit-setup.sh'
 ```
 
@@ -75,9 +75,11 @@ Signup is disabled in config — create users via Admin → Users → New user.
 
 ## Files
 
-- `gitlab/docker-compose.yaml` — gitlab-ce 19.6.2-ce.0, loopback-only ports,
-  omnibus config (proxy mode, no signup, RAM tuning)
-- `.env.example` → copy to `.env`, set `GITLAB_DOMAIN`
+- `gitlab/docker-compose.yaml` — gitlab-ce 19.6.2-ce.0, `container_name: gitlab`,
+  loopback HTTP + LAN/tailnet SSH ports, omnibus config (proxy mode, no signup,
+  RAM tuning)
+- `gitlab/.env.example` → copy to `gitlab/.env`, set `GITLAB_DOMAIN` (must live
+  next to the compose file — that's where compose reads it)
 - `cloudflared/config.yml` — ingress template (filled by the setup script)
 - `scripts/pac-audit-setup.sh` — the whole machine-side setup
 - `docs/domain-options.md` — free domain routes (pp.ua, eu.org), why shared
@@ -113,3 +115,15 @@ Signup is disabled in config — create users via Admin → Users → New user.
 - GitLab omnibus first boot is slow; watch `docker compose logs -f gitlab`.
 - Laptop-as-server: suspend is masked and lid-close ignored — keep it on AC
   and ideally Ethernet (it's on Wi-Fi now).
+
+## Backups
+
+GitLab's only backup mechanism is `gitlab-backup create` inside the container —
+cron it once the instance holds real data:
+
+```bash
+# on pac-audit, e.g. nightly at 04:00, artifacts land in /var/opt/gitlab/backups
+0 4 * * * root docker exec gitlab gitlab-backup create CRON=1
+```
+
+Restore is `gitlab-backup restore <timestamp>` — test it once before trusting it.

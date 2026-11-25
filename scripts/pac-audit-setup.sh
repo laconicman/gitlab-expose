@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 # Sets up Docker + GitLab CE + cloudflared on pac-audit (Ubuntu).
 # Run as the unprivileged user — it asks for your sudo password where needed:
-#     cd gitlab-expose && cp .env.example .env   # edit GITLAB_DOMAIN first
+#     cd gitlab-expose && cp gitlab/.env.example gitlab/.env   # edit GITLAB_DOMAIN first
 #     bash scripts/pac-audit-setup.sh
 # Idempotent: each step skips itself when already done.
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-ENV_FILE="$REPO_DIR/.env"
+ENV_FILE="$REPO_DIR/gitlab/.env"   # must live next to docker-compose.yaml — compose reads it there
 
 # --- preflight -----------------------------------------------------------------
 if [ ! -f "$ENV_FILE" ]; then
-    echo "ERROR: $ENV_FILE missing. Run: cp .env.example .env && \$EDITOR .env" >&2
+    echo "ERROR: $ENV_FILE missing. Run: cp gitlab/.env.example gitlab/.env && \$EDITOR gitlab/.env" >&2
     exit 1
 fi
 # shellcheck disable=SC1090
@@ -25,6 +25,10 @@ else
     curl -fsSL https://get.docker.com | sudo sh
     sudo usermod -aG docker "$USER"
     echo "     added '$USER' to group 'docker' (this script uses sudo docker regardless)"
+fi
+if ! sudo docker compose version >/dev/null 2>&1; then
+    sudo apt-get update && sudo apt-get install -y docker-compose-plugin
+    echo "     installed docker-compose-plugin"
 fi
 
 echo "==> 2/6  Swap (4G — GitLab + future services need headroom on 7.1GB RAM)"
@@ -42,7 +46,7 @@ fi
 echo "==> 3/6  GitLab CE (docker compose up — first boot takes ~5-10 min)"
 cd "$REPO_DIR/gitlab"
 sudo docker compose up -d
-sudo docker compose ps --format '     {{.Name}}  {{.Status}}'
+sudo docker compose ps
 echo "     logs if needed:  sudo docker compose -f $REPO_DIR/gitlab/docker-compose.yaml logs -f gitlab"
 
 echo "==> 4/6  cloudflared"
@@ -81,8 +85,8 @@ sed -e "s/__TUNNEL_ID__/${TUNNEL_ID}/g" -e "s/__GITLAB_DOMAIN__/${GITLAB_DOMAIN}
     "$REPO_DIR/cloudflared/config.yml" | sudo tee /etc/cloudflared/config.yml >/dev/null
 sudo chmod 600 /etc/cloudflared/config.yml /etc/cloudflared/${TUNNEL_ID}.json
 
-cloudflared tunnel route dns "$TUNNEL_NAME" "$GITLAB_DOMAIN" 2>/dev/null \
-    || echo "     (dns route may already exist — continuing)"
+cloudflared tunnel route dns "$TUNNEL_NAME" "$GITLAB_DOMAIN" \
+    || echo "     WARNING: dns route failed or exists — verify: dig +short $GITLAB_DOMAIN"
 
 if ! systemctl is-enabled --quiet cloudflared 2>/dev/null; then
     # --config is explicit: under sudo $HOME=/root and the default lookup would miss /etc/cloudflared

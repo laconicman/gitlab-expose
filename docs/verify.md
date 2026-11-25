@@ -38,10 +38,24 @@ git clone ssh://git@127.0.0.1:2222/<group>/<repo>.git   # from pac-audit
 git clone ssh://git@pak-audit.<tailnet>.ts.net:2222/<group>/<repo>.git  # via tailnet
 ```
 
-GitLab's clone-URL UI should advertise `:2222` — if it shows plain `:22`,
-that port is unreachable; clones still work if you add the port manually.
-Note this in the project log if the UI port is wrong (omnibus
-`gitlab_shell_ssh_port` may need setting — see turn log).
+GitLab's clone-URL UI should advertise `ssh://git@git.<domain>:2222/...` —
+`gitlab_shell_ssh_port = 2222` in the compose config handles this. If the UI
+shows plain `:22` instead, note it in the project log.
+
+## Push-size ceiling (expected limitation)
+
+Pushes over ~100 MB will fail with `RPC failed; HTTP 413` — that's Cloudflare's
+free-plan request-body limit, not a bug. Verify the boundary is understood:
+
+```bash
+dd if=/dev/zero of=big.bin bs=1M count=150
+git add big.bin && git commit -m test && git push   # expect 413
+# workaround: push incrementally, or use SSH over tailnet/LAN
+git push origin HEAD~1:refs/heads/big-test && git push origin big-test:refs/heads/big-test
+```
+
+Then delete the test branch. Clones of any size should work fine (response
+bodies aren't limited).
 
 ## Negative checks
 

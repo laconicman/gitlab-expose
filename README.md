@@ -93,8 +93,20 @@ Signup is disabled in config — create users via Admin → Users → New user.
 - **Git over SSH publicly won't work** through CF Tunnel (HTTP-only). Public
   collaborators clone/push over `https://git.<domain>/...`. SSH clone works
   on the tailnet/LAN as `ssh://git@<host>:2222/...` — see verify.md.
-- CF free plan: **100 MB per request**. Git smart-HTTP is mostly fine;
-  large CI artifact uploads are the real ceiling.
+- **CF free plan: 100 MB per request body.** Clones/pulls are fine (large
+  *responses* are unlimited). **Pushes >~100 MB get HTTP 413** — git
+  smart-HTTP doesn't chunk. Workarounds: push incrementally (each POST only
+  carries new objects), use SSH over the tailnet for big pushes, or upgrade
+  CF plan. Same ceiling hits LFS uploads, project imports, and CI artifacts.
+- **Container registry** is disabled (saves RAM). To enable later: set
+  `registry['enable']=true`, `registry_external_url 'https://registry.<domain>'`,
+  `registry['nginx']['listen_port']=5050`, `registry['nginx']['listen_https']=false`,
+  add a second ingress + DNS route in cloudflared — and remember registry
+  pushes have the same 100 MB cap.
+- **WebSockets work** through the tunnel (ActionCable/GraphQL subscriptions) —
+  cloudflared proxies them natively; no config needed.
+- **CI runners** connect outbound to `https://git.<domain>/api/v4` — no
+  inbound hole needed; register them against the public hostname.
 - Cloudflare ToS has historically restricted "disproportionate non-HTML"
   serving — GitLab is mostly HTML/API so the risk is low, but it's a
   ToS gray zone to be aware of.

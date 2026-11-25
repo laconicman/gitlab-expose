@@ -4,6 +4,9 @@ name: gitlab-expose
 # Plain HTTP on :80 inside; TLS is terminated upstream by cloudflared (or tailscale serve).
 # Host ports are loopback-only on purpose — nothing is reachable from the LAN or internet
 # except through the tunnel.
+#
+# GitLab >= 19.2 moved the nginx settings under gitlab_rails['nginx'] — do not "simplify"
+# them back to top-level nginx[...] keys.
 
 services:
   gitlab:
@@ -13,40 +16,60 @@ services:
     shm_size: "256m"                 # omnibus requirement — do not remove
     environment:
       GITLAB_OMNIBUS_CONFIG: |
-        ## --- external_url: scheme https, TLS terminated upstream -------------------------
+        ## --- external_url: https scheme, TLS terminated upstream ----------------------
         external_url 'https://${GITLAB_DOMAIN}'
 
         ## --- proxy mode: nginx speaks plain HTTP on :80 -------------------------------
-        nginx['listen_https'] = false
-        nginx['listen_port'] = 80
-        # cloudflared connects from the docker bridge — container sees a private IP
-        gitlab_rails['trusted_proxies'] = ['127.0.0.1', '::1', '172.16.0.0/12', '192.168.0.0/16']
-        nginx['proxy_set_headers'] = {
-          "X-Forwarded-Proto" => "$scheme",
-          "X-Forwarded-For" => "$proxy_add_x_forwarded_for",
-          "X-Forwarded-Host" => "$host",
-          "X-Forwarded-Port" => "$server_port",
-          "X-Forwarded-Server" => "$host",
-          "Host" => "$http_host",
+        gitlab_rails['nginx']['listen_port'] = 80
+        gitlab_rails['nginx']['listen_https'] = false
+        # Literal "https"/"on"/"443" (NOT $scheme) — guarantees Rails always sees https,
+        # which prevents the http<->https redirect loop behind TLS-terminating proxies.
+        gitlab_rails['nginx']['proxy_set_headers'] = {
+          "Host" => "$http_host_with_default",
           "X-Real-IP" => "$remote_addr",
-          "X-Url-Scheme" => "$scheme"
+          "X-Forwarded-For" => "$proxy_add_x_forwarded_for",
+          "X-Forwarded-Proto" => "https",
+          "X-Forwarded-Ssl" => "on",
+          "X-Forwarded-Port" => "443",
+          "Upgrade" => "$http_upgrade",
+          "Connection" => "$connection_upgrade"
         }
+        # recover the real visitor IP from X-Forwarded-For (cloudflared appends it last)
+        gitlab_rails['nginx']['real_ip_trusted_addresses'] = ['127.0.0.0/8', '::1']
+        gitlab_rails['nginx']['real_ip_header'] = 'X-Forwarded-For'
+        gitlab_rails['nginx']['real_ip_recursive'] = 'on'
+        # Rails-side trusted proxies: cloudflared hits the published port via docker-proxy,
+        # so the container sees a private bridge IP — cover all RFC1918 + loopback.
+        gitlab_rails['trusted_proxies'] = ['127.0.0.1', '::1', '172.16.0.0/12', '192.168.0.0/16', '10.0.0.0/8']
+        # do NOT set nginx['redirect_http_to_https'] — default false is what we want
 
-        ## --- invite only --------------------------------------------------------------
+        ## --- invite only ----------------------------------------------------------------
         gitlab_rails['gitlab_signup_enabled'] = false
 
-        ## --- git-over-SSH: host publishes 2222 -> container 22, advertise it -------------
+        ## --- git-over-SSH: host publishes 2222 -> container 22, advertise it --------------
         gitlab_rails['gitlab_shell_ssh_port'] = 2222
+        # (only reachable on LAN/tailnet — Cloudflare Tunnel cannot carry SSH for git)
 
-        ## --- RAM tuning for a ~8 GB host ---------------------------------------------
-        puma['worker_processes'] = 2
-        sidekiq['max_concurrency'] = 10
-        prometheus['enable'] = false
+        ## --- RAM tuning for a ~7 GB host (docs.gitlab.com/omnibus/settings/memory_constrained_envs) --
+        puma['worker_processes'] = 2        # =0 single-mode saves ~2GB but is alpha; keep 2
+        puma['min_threads'] = 1
+        puma['max_threads'] = 4
+        puma['exporter_enabled'] = false
+        sidekiq['max_concurrency'] = 10     # default 50/25 is too fat for this box
+        sidekiq['metrics_enabled'] = false
+        prometheus_monitoring['enable'] = false   # umbrella: prometheus + all exporters
+        alertmanager['enable'] = false
         gitlab_exporter['enable'] = false
         node_exporter['enable'] = false
-        alertmanager['enable'] = false
-        registry['enable'] = false          # container registry off; enable if CI needs it
+        postgres_exporter['enable'] = false
+        redis_exporter['enable'] = false
+        gitlab_kas['enable'] = false        # Kubernetes agent — re-enable if ever needed
+        registry['enable'] = false          # container registry — see docs for enabling
         gitlab_pages['enable'] = false
+        letsencrypt['enable'] = false       # TLS is upstream, not here
+        postgresql['shared_buffers'] = '512MB'   # default would be ~1.75GB on 7GB RAM
+        gitlab_rails['env'] = { "GITLAB_LOG_LEVEL" => "warn" }
+      GITLAB_PRODUCT_USAGE_DATA_ENABLED: "false"   # no telemetry
     ports:
       - "127.0.0.1:8081:80"   # HTTP endpoint — reached ONLY by cloudflared / tailscale serve
       - "127.0.0.1:2222:22"   # gitlab-sshd — git-over-SSH for LAN/tailnet clients

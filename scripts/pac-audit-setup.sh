@@ -49,11 +49,14 @@ echo "==> 4/6  cloudflared"
 if command -v cloudflared >/dev/null 2>&1; then
     echo "     already installed: $(cloudflared --version | head -1)"
 else
-    # pinned to a recent release asset; bump deliberately
-    CF_VER="$(curl -fsSL https://api.github.com/repos/cloudflare/cloudflared/releases/latest | grep -o '"tag_name": *"[^"]*"' | cut -d'"' -f4)"
-    curl -fsSL "https://github.com/cloudflare/cloudflared/releases/download/${CF_VER}/cloudflared-linux-amd64.deb" -o /tmp/cloudflared.deb
-    sudo dpkg -i /tmp/cloudflared.deb
-    echo "     installed cloudflared ${CF_VER}"
+    # official apt repo (docs: pkg.cloudflare.com) — "any" suite works on all Debian/Ubuntu
+    sudo mkdir -p --mode=0755 /usr/share/keyrings
+    curl -fsSL https://pkg.cloudflare.com/cloudflare-main.gpg | sudo tee /usr/share/keyrings/cloudflare-main.gpg >/dev/null
+    echo 'deb [signed-by=/usr/share/keyrings/cloudflare-main.gpg] https://pkg.cloudflare.com/cloudflared any main' \
+        | sudo tee /etc/apt/sources.list.d/cloudflared.list >/dev/null
+    sudo apt-get update
+    sudo apt-get install -y cloudflared
+    echo "     installed: $(cloudflared --version | head -1)"
 fi
 
 echo "==> 5/6  Tunnel setup (interactive bits marked >>>)"
@@ -82,7 +85,8 @@ cloudflared tunnel route dns "$TUNNEL_NAME" "$GITLAB_DOMAIN" 2>/dev/null \
     || echo "     (dns route may already exist — continuing)"
 
 if ! systemctl is-enabled --quiet cloudflared 2>/dev/null; then
-    sudo cloudflared service install
+    # --config is explicit: under sudo $HOME=/root and the default lookup would miss /etc/cloudflared
+    sudo cloudflared --config /etc/cloudflared/config.yml service install
 fi
 sudo systemctl enable --now cloudflared
 sleep 2

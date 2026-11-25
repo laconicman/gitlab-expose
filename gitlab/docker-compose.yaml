@@ -35,6 +35,9 @@ services:
         ## --- invite only --------------------------------------------------------------
         gitlab_rails['gitlab_signup_enabled'] = false
 
+        ## --- git-over-SSH: host publishes 2222 -> container 22, advertise it -------------
+        gitlab_rails['gitlab_shell_ssh_port'] = 2222
+
         ## --- RAM tuning for a ~8 GB host ---------------------------------------------
         puma['worker_processes'] = 2
         sidekiq['max_concurrency'] = 10

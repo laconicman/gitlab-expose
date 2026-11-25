@@ -1,0 +1,12 @@
+# Template — scripts/pac-audit-setup.sh fills __TUNNEL_ID__ and __GITLAB_DOMAIN__
+# and installs the result as /etc/cloudflared/config.yml on pac-audit.
+#
+# Locally-managed tunnel: credentials + config live on the host, versioned here.
+
+tunnel: __TUNNEL_ID__
+credentials-file: /etc/cloudflared/__TUNNEL_ID__.json
+
+ingress:
+  - hostname: __GITLAB_DOMAIN__
+    service: http://localhost:8081
+  - service: http_status:404

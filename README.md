@@ -1,0 +1,103 @@
+# gitlab-expose
+
+Self-hosted **GitLab CE** on the home notebook `pac-audit` (Ubuntu,
+`pak-audit.local`, `192.168.50.129`), exposed to the internet through a
+**Cloudflare Tunnel** — because the ISP puts the connection behind **CGNAT**,
+so classic DDNS+port-forwarding (path A) is impossible on IPv4.
+
+Audience: personal + a few collaborators. A **Tailscale** fallback is
+documented in `docs/fallback-tailscale.md`. SIP test infra can share the
+machine — see `docs/sip.md`.
+
+## Why this path
+
+Measured on 2026-11-26 (re-verified from the 2026-11-15 session):
+
+- Router WAN IP is `10.76.119.181` (private) — asked via NAT-PMP; the world
+  sees `5.228.118.105`. **CGNAT confirmed** → nothing forwarded on the ASUS
+  router can reach the internet. Path A is dead until/unless the ISP sells a
+  public IP (~$1–3/mo) — then `docs/domain-options.md` §ASUS covers it.
+- `pac-audit` has 7.1 GB RAM, 4 cores, 417 GB free — GitLab omnibus fits
+  with tuning + a swapfile the setup script creates.
+- Cloudflare Tunnel = outbound-only QUIC connection, works under any NAT,
+  auto TLS, free. Costs: needs a domain on Cloudflare DNS (free domains
+  documented in `docs/domain-options.md`), 100 MB/request upload cap on the
+  free plan, HTTP/TCP only (no git-over-SSH publicly — SSH works on
+  tailnet/LAN).
+- Tailscale fallback = `*.ts.net` name, tailnet-only by default; Funnel
+  variant documented but hairpins through relays.
+
+## Architecture
+
+```
+internet ──https──> git.<domain>  (Cloudflare edge, free plan)
+                          │ QUIC/HTTP2 tunnel (outbound from pac-audit)
+                    cloudflared (systemd)
+                          │ http://localhost:8081
+                    gitlab container nginx (plain HTTP)
+                          │ omnibus: workhorse → puma → postgres/redis (all in-container)
+```
+
+Nothing listens on the LAN except loopback-bound ports: `:8081` (HTTP) and
+`:2222` (gitlab-sshd). No router changes. No inbound firewall holes.
+
+## Deploy
+
+Prereqs **you** must do first (can't be automated):
+
+1. **Domain** — register a free one per `docs/domain-options.md` (pp.ua via
+   nic.ua is fastest; eu.org is the slower backup), add it to a free
+   Cloudflare account, set the assigned nameservers at the registrar.
+2. Have `pac-audit` SSH access (`ssh nb`).
+
+Then on this Mac:
+
+```bash
+scp -r ~/Documents/Code/gitlab-expose nb:
+ssh nb 'cd gitlab-expose && cp .env.example .env'
+# edit .env on pac-audit: GITLAB_DOMAIN=git.<your-domain>
+ssh nb 'cd gitlab-expose && bash scripts/pac-audit-setup.sh'
+```
+
+The script (asks for `audit`'s sudo password): installs Docker, creates a
+4 GB swapfile, starts GitLab, installs cloudflared, walks the interactive
+tunnel steps (`cloudflared tunnel login` opens a browser — pick your domain's
+zone), installs the systemd service, disables suspend.
+
+GitLab's first boot takes 5–10 min. Then:
+
+```bash
+ssh nb 'sudo docker exec gitlab cat /etc/gitlab/initial_root_password'
+# open https://git.<your-domain>, sign in as root, change the password
+```
+
+Signup is disabled in config — create users via Admin → Users → New user.
+
+## Files
+
+- `gitlab/docker-compose.yaml` — gitlab-ce 19.6.2-ce.0, loopback-only ports,
+  omnibus config (proxy mode, no signup, RAM tuning)
+- `.env.example` → copy to `.env`, set `GITLAB_DOMAIN`
+- `cloudflared/config.yml` — ingress template (filled by the setup script)
+- `scripts/pac-audit-setup.sh` — the whole machine-side setup
+- `docs/domain-options.md` — free domain routes (pp.ua, eu.org), why shared
+  DDNS can't work with Cloudflare, ASUS `asuscomm.com` middle option,
+  paid fallback
+- `docs/fallback-tailscale.md` — switch to Tailscale if CF fails
+- `docs/verify.md` — health checks
+- `docs/sip.md` — why a test SIP stack needs no tunnel over tailnet, and
+  what public SIP still requires
+
+## Notes / gotchas
+
+- **Git over SSH publicly won't work** through CF Tunnel (HTTP-only). Public
+  collaborators clone/push over `https://git.<domain>/...`. SSH clone works
+  on the tailnet/LAN as `ssh://git@<host>:2222/...` — see verify.md.
+- CF free plan: **100 MB per request**. Git smart-HTTP is mostly fine;
+  large CI artifact uploads are the real ceiling.
+- Cloudflare ToS has historically restricted "disproportionate non-HTML"
+  serving — GitLab is mostly HTML/API so the risk is low, but it's a
+  ToS gray zone to be aware of.
+- GitLab omnibus first boot is slow; watch `docker compose logs -f gitlab`.
+- Laptop-as-server: suspend is masked and lid-close ignored — keep it on AC
+  and ideally Ethernet (it's on Wi-Fi now).

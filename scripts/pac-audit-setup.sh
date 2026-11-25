@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+# Sets up Docker + GitLab CE + cloudflared on pac-audit (Ubuntu).
+# Run as the unprivileged user — it asks for your sudo password where needed:
+#     cd gitlab-expose && cp .env.example .env   # edit GITLAB_DOMAIN first
+#     bash scripts/pac-audit-setup.sh
+# Idempotent: each step skips itself when already done.
+set -euo pipefail
+
+REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ENV_FILE="$REPO_DIR/.env"
+
+# --- preflight -----------------------------------------------------------------
+if [ ! -f "$ENV_FILE" ]; then
+    echo "ERROR: $ENV_FILE missing. Run: cp .env.example .env && \$EDITOR .env" >&2
+    exit 1
+fi
+# shellcheck disable=SC1090
+set -a; . "$ENV_FILE"; set +a
+: "${GITLAB_DOMAIN:?GITLAB_DOMAIN not set in .env}"
+
+echo "==> 1/6  Docker"
+if command -v docker >/dev/null 2>&1; then
+    echo "     already installed: $(docker --version)"
+else
+    curl -fsSL https://get.docker.com | sudo sh
+    sudo usermod -aG docker "$USER"
+    echo "     added '$USER' to group 'docker' (this script uses sudo docker regardless)"
+fi
+
+echo "==> 2/6  Swap (4G — GitLab + future services need headroom on 7.1GB RAM)"
+if swapon --show | grep -q .; then
+    echo "     swap already active: $(swapon --show=NAME,SIZE --noheadings)"
+else
+    sudo fallocate -l 4G /swapfile
+    sudo chmod 600 /swapfile
+    sudo mkswap /swapfile >/dev/null
+    sudo swapon /swapfile
+    grep -q '^/swapfile' /etc/fstab || echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab >/dev/null
+    echo "     created /swapfile 4G, enabled, fstab'd"
+fi
+
+echo "==> 3/6  GitLab CE (docker compose up — first boot takes ~5-10 min)"
+cd "$REPO_DIR/gitlab"
+sudo docker compose up -d
+sudo docker compose ps --format '     {{.Name}}  {{.Status}}'
+echo "     logs if needed:  sudo docker compose -f $REPO_DIR/gitlab/docker-compose.yaml logs -f gitlab"
+
+echo "==> 4/6  cloudflared"
+if command -v cloudflared >/dev/null 2>&1; then
+    echo "     already installed: $(cloudflared --version | head -1)"
+else
+    # pinned to a recent release asset; bump deliberately
+    CF_VER="$(curl -fsSL https://api.github.com/repos/cloudflare/cloudflared/releases/latest | grep -o '"tag_name": *"[^"]*"' | cut -d'"' -f4)"
+    curl -fsSL "https://github.com/cloudflare/cloudflared/releases/download/${CF_VER}/cloudflared-linux-amd64.deb" -o /tmp/cloudflared.deb
+    sudo dpkg -i /tmp/cloudflared.deb
+    echo "     installed cloudflared ${CF_VER}"
+fi
+
+echo "==> 5/6  Tunnel setup (interactive bits marked >>>)"
+if [ ! -f "$HOME/.cloudflared/cert.pem" ]; then
+    echo ">>> run:  cloudflared tunnel login"
+    echo ">>>        a browser opens — pick the zone for your domain, cert.pem lands in ~/.cloudflared"
+    cloudflared tunnel login
+fi
+TUNNEL_NAME="gitlab"
+TUNNEL_ID="$(cloudflared tunnel list 2>/dev/null | awk -v n="$TUNNEL_NAME" '$2==n {print $1}' | head -1)"
+if [ -z "${TUNNEL_ID:-}" ]; then
+    echo ">>> creating tunnel '$TUNNEL_NAME' (uses cert.pem credentials)"
+    cloudflared tunnel create "$TUNNEL_NAME"
+    TUNNEL_ID="$(cloudflared tunnel list | awk -v n="$TUNNEL_NAME" '$2==n {print $1}' | head -1)"
+fi
+[ -n "${TUNNEL_ID:-}" ] || { echo "ERROR: could not determine tunnel ID" >&2; exit 1; }
+echo "     tunnel: $TUNNEL_ID"
+
+sudo mkdir -p /etc/cloudflared
+sudo cp "$HOME/.cloudflared/${TUNNEL_ID}.json" /etc/cloudflared/
+sed -e "s/__TUNNEL_ID__/${TUNNEL_ID}/g" -e "s/__GITLAB_DOMAIN__/${GITLAB_DOMAIN}/g" \
+    "$REPO_DIR/cloudflared/config.yml" | sudo tee /etc/cloudflared/config.yml >/dev/null
+sudo chmod 600 /etc/cloudflared/config.yml /etc/cloudflared/${TUNNEL_ID}.json
+
+cloudflared tunnel route dns "$TUNNEL_NAME" "$GITLAB_DOMAIN" 2>/dev/null \
+    || echo "     (dns route may already exist — continuing)"
+
+if ! systemctl is-enabled --quiet cloudflared 2>/dev/null; then
+    sudo cloudflared service install
+fi
+sudo systemctl enable --now cloudflared
+sleep 2
+systemctl is-active cloudflared | sed 's/^/     cloudflared service: /'
+
+echo "==> 6/6  Keep the notebook awake"
+sudo mkdir -p /etc/systemd/logind.conf.d
+printf '[Login]\nHandleLidSwitch=ignore\nHandleLidSwitchExternalPower=ignore\nIdleAction=ignore\n' \
+    | sudo tee /etc/systemd/logind.conf.d/server.conf >/dev/null
+sudo systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target >/dev/null
+echo "     suspend masked; lid rule applies after next reboot"
+
+cat <<DONE
+
+Done. Next:
+  1. Wait for GitLab first boot:  sudo docker compose -f $REPO_DIR/gitlab/docker-compose.yaml logs -f gitlab
+     (look for 'GitLab is up and running' — can take 5-10 min)
+  2. Get the initial root password:
+       sudo docker exec gitlab cat /etc/gitlab/initial_root_password
+  3. Open https://${GITLAB_DOMAIN}  → sign in as root → CHANGE THE PASSWORD
+  4. Verify:  docs/verify.md
+DONE

@@ -1,8 +1,10 @@
 # Fallback: Tailscale instead of Cloudflare Tunnel
 
-If the Cloudflare path fails (domain hassles, ToS worries, CF outage) the same
-GitLab container works unchanged behind **Tailscale** — no public exposure at
-all, tailnet devices only. Differences vs the CF path:
+If the Cloudflare path fails (domain hassles, ToS worries, CF outage) — or
+is unreachable from a collaborator's network (Cloudflare filtering in
+Russia has fluctuated since 2024; see the README gotchas) — the same GitLab
+container works unchanged behind **Tailscale**: no public exposure at all,
+tailnet devices only. Differences vs the CF path:
 
 | | Cloudflare Tunnel | Tailscale |
 |---|---|---|

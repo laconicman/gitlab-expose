@@ -131,6 +131,9 @@ nameservers** — their forms want the NS pair Cloudflare assigns.
 7. **SSL/TLS**: leave the defaults — Universal SSL issues the edge
    certificate automatically once the zone is active. (For tunnel
    hostnames the encryption mode is irrelevant: `cloudflared` dials out.)
+   Optional RF hedge: disabling TLS 1.3 (SSL/TLS → Edge Certificates) was
+   the working mitigation in the 2024–25 blocking wave; TLS 1.3 works from
+   RF as of 2026-11, so it's cheap insurance, not a fix.
 8. **Zero Trust / tunnel**: the setup script runs `cloudflared tunnel
    login` on pac-audit — it prints a URL; open it in any browser, pick
    your zone, and `cert.pem` lands in `~/.cloudflared` on pac-audit

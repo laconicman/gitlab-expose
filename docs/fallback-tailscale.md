@@ -30,13 +30,15 @@ filtered. Differences vs the CF path:
 3. **Enable HTTPS certificates** — admin console → **DNS** → *HTTPS
    Certificates* → **Enable** (Let's Encrypt). Without this,
    `tailscale serve`/`cert` cannot issue the `*.ts.net` certificates — the
-   step everyone misses. Verify by handshake, not by status:
+   step everyone misses. Enable **MagicDNS** too (admin console → DNS) —
+   tailnet clients resolve `<node>.<tailnet>.ts.net` through it, and the
+   handshake check below needs it (without MagicDNS, verify with
+   `curl -v --resolve <node>.<tailnet>.ts.net:443:<100.x IP>` instead).
+   Verify by handshake, not by status:
    `curl -v https://<node>.<tailnet>.ts.net` — an `internal error` TLS
    alert means no cert (first handshake may take ~a minute to provision).
    `CertDomains` in `tailscale status --json` stayed `null` even with
-   working certs — don't rely on it. Also enable **MagicDNS** (admin
-   console → DNS) — tailnet clients resolve `<node>.<tailnet>.ts.net`
-   through it.
+   working certs — don't rely on it.
 4. **ACLs** — the default policy allows all traffic inside the tailnet,
    which is what we want. Tighten later under *Access controls* if needed.
 
@@ -137,9 +139,11 @@ Prereqs and limits:
   or run once `sudo tailscale set --operator=$USER` so the CLI works
   unprivileged.
 - If pac-audit is reinstalled or rejoins under a new node name, re-run
-  `tailscale serve` *and* `tailscale funnel --bg <port>` — serve restores
-  only tailnet-private access; the public exposure and its ts.net URL are
-  gone, and a new node name means a new funnel URL to give mates.
+  `tailscale serve` — it restores only tailnet-private access. If the node
+  was publicly exposed, re-run `tailscale funnel --bg <port>` as well (it
+  needs the `funnel` nodeAttr in tailnet policy) — don't funnel a
+  serve-only node by reflex. A new node name means a new funnel URL to
+  give mates.
 - Under hard NAT Tailscale falls back to encrypted DERP relays automatically
   — slower, but works from anywhere including RF mobile networks.
 

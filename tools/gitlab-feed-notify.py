@@ -168,7 +168,7 @@ def install_launchd(feeds_file):
         "StartInterval": POLL_SECONDS,
         "RunAtLoad": True,
         "StandardOutPath": str(STATE_DIR / "launchd.log"),
-        "StandardErrorPath": str(STATE_DIR / "launchd.log"),
+        "StandardErrorPath": str(STATE_DIR / "launchd.err.log"),
     }
     plist_path.write_bytes(plistlib.dumps(payload))
     domain = f"gui/{os.getuid()}"
@@ -236,10 +236,14 @@ def main():
     first_run = not args.state_file.exists()
     seen = load_seen(args.state_file)
     failures = 0
-    new_total = 0
 
     for url in urls:
         label = feed_label(url)
+        if urlparse(url).scheme == "http":
+            print(
+                f"[warn] {label}: http:// — feed_token travels cleartext",
+                file=sys.stderr,
+            )
         try:
             entries = parse_entries(fetch_feed(url))
         except Exception as exc:  # noqa: BLE001 — report and continue with other feeds
@@ -248,14 +252,18 @@ def main():
             continue
 
         fresh = [e for e in entries if e["id"] not in seen]
-        if first_run and not args.all:
+        if first_run and not (args.all or args.dry_run):
             print(f"[{label}] {len(entries)} entries — seeding state, no notifications")
             for e in entries:
                 seen.add(e["id"])
             continue
 
         for e in fresh:
-            who = f" ({e['author']})" if e["author"] else ""
+            who = (
+                f" ({e['author']})"
+                if e["author"] and e["author"].lower() not in e["title"].lower()
+                else ""
+            )
             line = f"[{label}] {e['title']}{who} — {e['link']}"
             if args.dry_run:
                 print(f"[new] {line}")
@@ -263,7 +271,6 @@ def main():
                 notify(f"GitLab: {label}", e["title"] + who, sound=args.sound)
                 log_line(line)
                 print(f"[notify] {line}")
-        new_total += len(fresh)
         if not args.dry_run:
             for e in fresh:
                 seen.add(e["id"])

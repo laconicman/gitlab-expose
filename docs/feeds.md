@@ -59,7 +59,9 @@ Behaviour notes:
   run; `--sound` plays the Glass sound; `--dry-run` prints `[new]` lines
   without notifying or saving state.
 - Feed errors are reported per-feed and don't stop the others; the run exits
-  non-zero if any feed failed. Log: `~/.local/state/gitlab-feed-notify/`.
+  non-zero if any feed failed. An `http://` feed URL works but prints a
+  cleartext-token warning — prefer https or a tailnet address. Log:
+  `~/.local/state/gitlab-feed-notify/`.
 - If the same event appears in two subscribed feeds (e.g. group + project),
   it notifies once — dedup is by entry id, not per feed.
 

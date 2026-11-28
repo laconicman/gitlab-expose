@@ -109,16 +109,20 @@ def parse_entries(data):
 
 def load_seen(path):
     if not path.exists():
-        return set()
-    return set(path.read_text().splitlines())
+        return [], set()
+    lines = path.read_text().splitlines()
+    return lines, set(lines)
 
 
-def save_seen(path, seen):
+def save_seen(path, order):
     path.parent.mkdir(parents=True, exist_ok=True)
-    lines = sorted(seen)
-    if len(lines) > MAX_SEEN:
-        lines = lines[-MAX_SEEN:]
-    path.write_text("\n".join(lines) + "\n")
+    try:
+        os.chmod(path.parent, 0o700)
+    except OSError:
+        pass
+    kept = order[-MAX_SEEN:]
+    path.write_text("\n".join(kept) + "\n")
+    os.chmod(path, 0o600)
 
 
 def as_quote(text):
@@ -134,13 +138,19 @@ def notify(title, message, sound=False):
     result = subprocess.run(["osascript", "-e", script], capture_output=True, text=True)
     if result.returncode != 0:
         print(f"osascript failed: {result.stderr.strip()}", file=sys.stderr)
+    return result.returncode == 0
 
 
 def log_line(text):
     STATE_DIR.mkdir(parents=True, exist_ok=True)
+    try:
+        os.chmod(STATE_DIR, 0o700)
+    except OSError:
+        pass
     ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     with LOG_FILE.open("a") as fh:
         fh.write(f"{ts} {text}\n")
+    os.chmod(LOG_FILE, 0o600)
 
 
 def read_feeds_file(path):
@@ -152,19 +162,34 @@ def read_feeds_file(path):
     return urls
 
 
-def install_launchd(feeds_file):
+def install_launchd(feeds_file, state_file, sound, allow_http):
+    feeds_file = feeds_file.resolve()
+    feeds_file.parent.mkdir(parents=True, exist_ok=True)
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    os.chmod(STATE_DIR, 0o700)
+    if not feeds_file.exists():
+        feeds_file.write_text(FEEDS_FILE_EXAMPLE)
+        os.chmod(feeds_file, 0o600)
+        print(f"created {feeds_file} — add your feed URLs there")
+
     agents_dir = Path.home() / "Library" / "LaunchAgents"
     agents_dir.mkdir(parents=True, exist_ok=True)
-    STATE_DIR.mkdir(parents=True, exist_ok=True)
     plist_path = agents_dir / f"{LAUNCHD_LABEL}.plist"
+    plist_args = [
+        sys.executable,
+        str(Path(__file__).resolve()),
+        "--feeds-file",
+        str(feeds_file),
+    ]
+    if state_file.resolve() != SEEN_FILE.resolve():
+        plist_args += ["--state-file", str(state_file.resolve())]
+    if sound:
+        plist_args.append("--sound")
+    if allow_http:
+        plist_args.append("--allow-http")
     payload = {
         "Label": LAUNCHD_LABEL,
-        "ProgramArguments": [
-            sys.executable,
-            str(Path(__file__).resolve()),
-            "--feeds-file",
-            str(feeds_file),
-        ],
+        "ProgramArguments": plist_args,
         "StartInterval": POLL_SECONDS,
         "RunAtLoad": True,
         "StandardOutPath": str(STATE_DIR / "launchd.log"),
@@ -183,10 +208,6 @@ def install_launchd(feeds_file):
     if result.returncode != 0:
         print(result.stderr.strip(), file=sys.stderr)
         sys.exit(1)
-    if not feeds_file.exists():
-        CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-        feeds_file.write_text(FEEDS_FILE_EXAMPLE)
-        print(f"created {feeds_file} — add your feed URLs there")
     print(
         f"installed {plist_path}: polls every {POLL_SECONDS}s, "
         f"logs to {STATE_DIR}/launchd.log"
@@ -214,12 +235,17 @@ def main():
     parser.add_argument("--dry-run", action="store_true", help="print, don't notify or save")
     parser.add_argument("--all", action="store_true", help="notify on all current entries")
     parser.add_argument("--sound", action="store_true", help='play the "Glass" sound')
+    parser.add_argument(
+        "--allow-http",
+        action="store_true",
+        help="permit http:// feed URLs (feed_token travels cleartext)",
+    )
     parser.add_argument("--install-launchd", action="store_true")
     parser.add_argument("--uninstall-launchd", action="store_true")
     args = parser.parse_args()
 
     if args.install_launchd:
-        install_launchd(args.feeds_file)
+        install_launchd(args.feeds_file, args.state_file, args.sound, args.allow_http)
         return
     if args.uninstall_launchd:
         uninstall_launchd()
@@ -234,29 +260,43 @@ def main():
         )
 
     first_run = not args.state_file.exists()
-    seen = load_seen(args.state_file)
+    order, seen = load_seen(args.state_file)
     failures = 0
+    succeeded = 0
 
     for url in urls:
-        label = feed_label(url)
-        if urlparse(url).scheme == "http":
-            print(
-                f"[warn] {label}: http:// — feed_token travels cleartext",
-                file=sys.stderr,
-            )
         try:
+            label = feed_label(url)
+            if urlparse(url).scheme == "http" and not args.allow_http:
+                print(
+                    f"[skip] {label}: http:// — pass --allow-http to send "
+                    "the feed_token cleartext",
+                    file=sys.stderr,
+                )
+                continue
             entries = parse_entries(fetch_feed(url))
         except Exception as exc:  # noqa: BLE001 — report and continue with other feeds
-            print(f"[feed error] {label}: {exc}")
+            print(f"[feed error] {url.split('?', 1)[0]}: {exc}")
             failures += 1
             continue
+        succeeded += 1
 
-        fresh = [e for e in entries if e["id"] not in seen]
         if first_run and not (args.all or args.dry_run):
             print(f"[{label}] {len(entries)} entries — seeding state, no notifications")
             for e in entries:
-                seen.add(e["id"])
+                if e["id"] not in seen:
+                    seen.add(e["id"])
+                    order.append(e["id"])
             continue
+
+        batch = set()
+        fresh = []
+        for e in entries:
+            if e["id"] in batch:
+                continue
+            batch.add(e["id"])
+            if args.all or e["id"] not in seen:
+                fresh.append(e)
 
         for e in fresh:
             who = (
@@ -267,16 +307,19 @@ def main():
             line = f"[{label}] {e['title']}{who} — {e['link']}"
             if args.dry_run:
                 print(f"[new] {line}")
-            else:
-                notify(f"GitLab: {label}", e["title"] + who, sound=args.sound)
-                log_line(line)
-                print(f"[notify] {line}")
-        if not args.dry_run:
-            for e in fresh:
-                seen.add(e["id"])
+                continue
+            if not notify(f"GitLab: {label}", e["title"] + who, sound=args.sound):
+                print(f"[notify failed] {line}")
+                failures += 1
+                continue
+            log_line(line)
+            print(f"[notify] {line}")
+            if e["id"] not in seen:
+                order.append(e["id"])
+            seen.add(e["id"])
 
-    if not args.dry_run:
-        save_seen(args.state_file, seen)
+    if not args.dry_run and (not first_run or succeeded > 0):
+        save_seen(args.state_file, order)
     if failures:
         sys.exit(1)
 

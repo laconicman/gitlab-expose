@@ -146,10 +146,50 @@ nameservers** — their forms want the NS pair Cloudflare assigns.
 10. **Verify**: `dig +short git.<domain>` → Cloudflare IPs;
     `curl -sI https://git.<domain>` → GitLab sign-in page.
 
+## Exposing with zero client installs — what a domain must provide
+
+Goal: mates reach `https://git.<something>` from a browser/git client with
+nothing installed — no Tailscale, no cloudflared. Four architectures:
+
+| Path | Client installs | Domain needed | What you must control | DNS records |
+|---|---|---|---|---|
+| **A. Cloudflare Tunnel** (this repo) | none | yes — CF zone | nameserver change at registrar (nothing if bought at CF Registrar) | NS pair at registrar; `git.<domain>` CNAME auto-created by `cloudflared tunnel route dns` |
+| **B. Tailscale Funnel** | none | **no** | tailnet ACL (`funnel` nodeAttr) | none — `https://<node>.<tailnet>.ts.net`; HTTPS only, ports 443/8443/10000, **no SSH** |
+| **C. Plain DNS → nb IPv6** | none | yes — any DNS host | DNS record write access | `AAAA git.<domain>` → nb v6; cert via DNS-01 (needs a DNS API: deSEC free tier, Cloudflare, …) |
+| **D. VPS relay** | none | yes — any DNS host | DNS `A` record + VPS access | `A git.<domain>` → VPS IP; VPS proxies to nb over WireGuard/Tailscale |
+
+- **A is the plan this repo implements.** `cloudflared` dials *out*, so
+  CGNAT is irrelevant; the CF edge terminates TLS (Universal SSL) and
+  reaches mates over IPv4 *and* IPv6. Minimum control: **the ability to
+  change nameservers** — and it can be narrower than the whole domain: if
+  the parent DNS allows delegating a subdomain, `git.<domain>` alone can
+  be a CF zone while the apex stays wherever it is.
+- **B needs no domain at all** and works today — see
+  `fallback-tailscale.md` §Funnel. Limits: ts.net name only, HTTPS only
+  on ports 443/8443/10000 (no SSH — git-over-HTTPS yes, `ssh://` no),
+  DERP-relay latency. Stopgap, not production.
+- **C is half a solution**: there is no public IPv4 to point an `A` record
+  at (CGNAT), so only IPv6-capable mates can connect — v4-only networks
+  are locked out entirely. It also still needs DNS-01 for the cert (the
+  ACME inbound block in `next-session-svacer.md`), and general inbound
+  :443 reachability is unverified — the only observed failures were
+  Let's Encrypt validators, which may be ACME-specific DPI. Don't build
+  the primary path on it.
+- **D** is the escape hatch if Cloudflare itself becomes unacceptable: a
+  ~$4/mo VPS with public v4+v6 terminates TLS and proxies to nb over a
+  tunnel. You need plain `A`/`AAAA` record control at any DNS provider —
+  plus the VPS and one more moving part. Strictly worse than A unless CF
+  is off the table.
+
+So "which records must you be able to set" reduces to: **nameserver
+control at the registrar** (A), **plain A/AAAA record control** (C, D), or
+**nothing at all** (B).
+
 ## What NOT to bother with
 
 - **DuckDNS / afraid.org FreeDNS / No-IP / Dynu** — no NS delegation, and
-  their shared domains aren't on the PSL anyway, so they can't become
+  their shared domains sit on the PSL themselves, so `you.duckdns.org`-style
+  names are public suffixes — not delegable zones — and can't become
   Cloudflare zones even if NS records were possible. (afraid.org *can*
   delegate custom domains you own — that lands you back at "buy a domain".)
 - **afraid.org shared domains specifically** (mooo.com etc.): not on the

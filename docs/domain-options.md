@@ -6,10 +6,10 @@ Cloudflare Tunnel requires the hostname's DNS to live in a **Cloudflare zone**
 The technical bar: Cloudflare only onboards an apex that sits **one level
 below a Public Suffix List (PSL) entry**. `you.pp.ua`, `you.us.eu.org`,
 `you.dpdns.org`, `you.nom.za` all qualify (checked against the live PSL);
-`you.duckdns.org` does not — there the public suffix is `duckdns.org`
-itself, so Cloudflare would demand *you* own `duckdns.org`. Shared/free DDNS
-subdomains (DuckDNS, afraid.org, No-IP) fail this test and can't be
-delegated to Cloudflare anyway — they are out. What remains:
+`you.duckdns.org` sits *below* the PSL entry `duckdns.org`, so it passes the
+mechanical test — but shared DDNS providers give you no NS control, so it
+can't be delegated to Cloudflare anyway. Free/shared DDNS subdomains
+(DuckDNS, afraid.org, No-IP) are out. What remains:
 
 ## 1. Free delegated domains — try first
 
@@ -161,16 +161,20 @@ nothing installed — no Tailscale, no cloudflared. Four architectures:
 - **A is the plan this repo implements.** `cloudflared` dials *out*, so
   CGNAT is irrelevant; the CF edge terminates TLS (Universal SSL) and
   reaches mates over IPv4 *and* IPv6. Minimum control: **the ability to
-  change nameservers** — and it can be narrower than the whole domain: if
-  the parent DNS allows delegating a subdomain, `git.<domain>` alone can
-  be a CF zone while the apex stays wherever it is.
+  change nameservers** — and it can be narrower than the whole domain only
+  on Enterprise: a subdomain zone (`git.<domain>` as its own CF zone) is a
+  paid feature. On Free plans the whole domain's NS must move to
+  Cloudflare. Pending (unactivated) Free zones are deleted after ~28 days —
+  delegate promptly once the zone exists.
 - **B needs no domain at all** and works today — see
   `fallback-tailscale.md` §Funnel. Limits: ts.net name only, HTTPS only
   on ports 443/8443/10000 (no SSH — git-over-HTTPS yes, `ssh://` no),
   DERP-relay latency. Stopgap, not production.
 - **C is half a solution**: there is no public IPv4 to point an `A` record
   at (CGNAT), so only IPv6-capable mates can connect — v4-only networks
-  are locked out entirely. It also still needs DNS-01 for the cert (the
+  are locked out entirely — and only if the host actually listens on
+  `[::]:443` publicly; an `AAAA` record alone opens no listener. It also
+  still needs DNS-01 for the cert (the
   ACME inbound block in `next-session-svacer.md`), and general inbound
   :443 reachability is unverified — the only observed failures were
   Let's Encrypt validators, which may be ACME-specific DPI. Don't build
@@ -187,10 +191,9 @@ control at the registrar** (A), **plain A/AAAA record control** (C, D), or
 
 ## What NOT to bother with
 
-- **DuckDNS / afraid.org FreeDNS / No-IP / Dynu** — no NS delegation, and
-  their shared domains sit on the PSL themselves, so `you.duckdns.org`-style
-  names are public suffixes — not delegable zones — and can't become
-  Cloudflare zones even if NS records were possible. (afraid.org *can*
+- **DuckDNS / afraid.org FreeDNS / No-IP / Dynu** — no NS delegation for the
+  shared subdomain; that is the wall regardless of PSL status.
+  (afraid.org *can*
   delegate custom domains you own — that lands you back at "buy a domain".)
 - **afraid.org shared domains specifically** (mooo.com etc.): not on the
   PSL (open PR #79), so `you.mojo.com` isn't a registrable domain to

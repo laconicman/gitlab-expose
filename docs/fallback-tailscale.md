@@ -34,7 +34,9 @@ filtered. Differences vs the CF path:
    `curl -v https://<node>.<tailnet>.ts.net` — an `internal error` TLS
    alert means no cert (first handshake may take ~a minute to provision).
    `CertDomains` in `tailscale status --json` stayed `null` even with
-   working certs — don't rely on it.
+   working certs — don't rely on it. Also enable **MagicDNS** (admin
+   console → DNS) — tailnet clients resolve `<node>.<tailnet>.ts.net`
+   through it.
 4. **ACLs** — the default policy allows all traffic inside the tailnet,
    which is what we want. Tighten later under *Access controls* if needed.
 
@@ -45,7 +47,7 @@ filtered. Differences vs the CF path:
   join your tailnet and reach `https://<node>.<name>.ts.net` directly.
 - **Share just the node** (more private): don't invite; on the machine's
   page in the admin console use *Share* — mates keep their own tailnets
-  and get access to only that node. Revocable individually.
+  and must **accept the share** before it activates. Revocable individually.
 
 Either way the mate-side setup is identical: install the client
 (macOS/Windows/Linux/iOS/Android), log in, done — no ports, no config.
@@ -127,14 +129,17 @@ Prereqs and limits:
 - `git clone https://<node>.<name>.ts.net/group/repo.git` — clone URLs
   in the UI are already correct because `external_url` says ts.net.
 - `sudo tailscale serve status` / `sudo tailscale serve reset` — inspect or
-  remove the exposure.
+  remove the exposure. `serve reset` and `funnel reset` clear the same
+  shared config — resetting either drops both modes.
 - `sudo tailscale funnel status` / `sudo tailscale funnel reset` — same for
   the public variant.
 - State-changing `tailscale` commands (`serve`, `cert`, `funnel`) need root,
   or run once `sudo tailscale set --operator=$USER` so the CLI works
   unprivileged.
 - If pac-audit is reinstalled or rejoins under a new node name, re-run
-  `tailscale serve` and tell mates the new URL.
+  `tailscale serve` *and* `tailscale funnel --bg <port>` — serve restores
+  only tailnet-private access; the public exposure and its ts.net URL are
+  gone, and a new node name means a new funnel URL to give mates.
 - Under hard NAT Tailscale falls back to encrypted DERP relays automatically
   — slower, but works from anywhere including RF mobile networks.
 

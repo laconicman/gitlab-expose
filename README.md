@@ -87,8 +87,11 @@ Signup is disabled in config — create users via Admin → Users → New user.
   paid fallback
 - `docs/fallback-tailscale.md` — switch to Tailscale if CF fails
 - `docs/verify.md` — health checks
+- `docs/feeds.md` — GitLab Atom/iCal feeds, feed token, desktop notifications
 - `docs/sip.md` — why a test SIP stack needs no tunnel over tailnet, and
   what public SIP still requires
+- `tools/gitlab-feed-notify.py` — polls `.atom` feeds → macOS notifications
+  (optional 5-min LaunchAgent; see `docs/feeds.md`)
 
 ## Notes / gotchas
 

@@ -1,0 +1,278 @@
+#!/usr/bin/env python3
+"""Poll GitLab Atom feeds; post a macOS notification for each new entry.
+
+Feed URLs look like https://<host>/<group-or-project>.atom?feed_token=glft-...
+The token comes from GitLab → Edit profile → Access → Personal access tokens
+→ Feed token. See docs/feeds.md in the gitlab-expose repo.
+
+Seen entry ids are kept in ~/.local/state/gitlab-feed-notify/seen so each
+entry notifies exactly once across runs. The first run only seeds the state —
+use --all to be notified about everything currently in the feeds.
+"""
+
+import argparse
+import html
+import os
+import plistlib
+import re
+import subprocess
+import sys
+import urllib.request
+import xml.etree.ElementTree as ET
+from datetime import datetime, timezone
+from pathlib import Path
+from urllib.parse import urlparse
+
+CONFIG_DIR = Path.home() / ".config" / "gitlab-feed-notify"
+STATE_DIR = Path.home() / ".local" / "state" / "gitlab-feed-notify"
+FEEDS_FILE = CONFIG_DIR / "feeds"
+SEEN_FILE = STATE_DIR / "seen"
+LOG_FILE = STATE_DIR / "notify.log"
+LAUNCHD_LABEL = "local.gitlab-feed-notify"
+POLL_SECONDS = 300
+MAX_SEEN = 20000
+
+FEEDS_FILE_EXAMPLE = """\
+# One feed URL per line, '#' starts a comment.
+# Get the feed_token: GitLab → avatar → Edit profile → Access →
+# Personal access tokens → Feed token (glft-...). It works on any feed URL.
+#
+# https://<host>/<group>.atom?feed_token=glft-...
+# https://<host>/<namespace>/<project>.atom?feed_token=glft-...
+"""
+
+
+def clean(text):
+    text = html.unescape(re.sub(r"<[^>]+>", " ", text or ""))
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def feed_label(url):
+    path = urlparse(url).path.strip("/")
+    if path.endswith(".atom"):
+        path = path[: -len(".atom")]
+    return path or urlparse(url).netloc
+
+
+def fetch_feed(url):
+    req = urllib.request.Request(url, headers={"User-Agent": "gitlab-feed-notify/1.0"})
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        return resp.read()
+
+
+def localname(tag):
+    return tag.rsplit("}", 1)[-1] if isinstance(tag, str) else ""
+
+
+def parse_entries(data):
+    root = ET.fromstring(data)
+    entries = []
+    for entry in root.iter():
+        if localname(entry.tag) != "entry":
+            continue
+        kids = {}
+        for child in entry:
+            kids.setdefault(localname(child.tag), []).append(child)
+
+        def text(name):
+            els = kids.get(name, [])
+            return clean(els[0].text) if els else ""
+
+        links = kids.get("link", [])
+        link = ""
+        for el in links:
+            if el.get("rel", "alternate") == "alternate":
+                link = el.get("href", "")
+                break
+        if not link and links:
+            link = links[0].get("href", "")
+
+        author = ""
+        for a in kids.get("author", []):
+            for n in a:
+                if localname(n.tag) == "name":
+                    author = clean(n.text)
+                    break
+            if author:
+                break
+
+        entries.append(
+            {
+                "id": text("id") or link or text("title"),
+                "title": text("title"),
+                "link": link,
+                "author": author,
+            }
+        )
+    return entries
+
+
+def load_seen(path):
+    if not path.exists():
+        return set()
+    return set(path.read_text().splitlines())
+
+
+def save_seen(path, seen):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lines = sorted(seen)
+    if len(lines) > MAX_SEEN:
+        lines = lines[-MAX_SEEN:]
+    path.write_text("\n".join(lines) + "\n")
+
+
+def as_quote(text):
+    return '"' + text.replace("\\", "\\\\").replace('"', '\\"').replace("\n", " ") + '"'
+
+
+def notify(title, message, sound=False):
+    script = "display notification {} with title {}".format(
+        as_quote(message), as_quote(title)
+    )
+    if sound:
+        script += ' sound name "Glass"'
+    result = subprocess.run(["osascript", "-e", script], capture_output=True, text=True)
+    if result.returncode != 0:
+        print(f"osascript failed: {result.stderr.strip()}", file=sys.stderr)
+
+
+def log_line(text):
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    with LOG_FILE.open("a") as fh:
+        fh.write(f"{ts} {text}\n")
+
+
+def read_feeds_file(path):
+    urls = []
+    for line in path.read_text().splitlines():
+        line = line.split("#", 1)[0].strip()
+        if line:
+            urls.append(line)
+    return urls
+
+
+def install_launchd(feeds_file):
+    agents_dir = Path.home() / "Library" / "LaunchAgents"
+    agents_dir.mkdir(parents=True, exist_ok=True)
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    plist_path = agents_dir / f"{LAUNCHD_LABEL}.plist"
+    payload = {
+        "Label": LAUNCHD_LABEL,
+        "ProgramArguments": [
+            sys.executable,
+            str(Path(__file__).resolve()),
+            "--feeds-file",
+            str(feeds_file),
+        ],
+        "StartInterval": POLL_SECONDS,
+        "RunAtLoad": True,
+        "StandardOutPath": str(STATE_DIR / "launchd.log"),
+        "StandardErrorPath": str(STATE_DIR / "launchd.log"),
+    }
+    plist_path.write_bytes(plistlib.dumps(payload))
+    domain = f"gui/{os.getuid()}"
+    subprocess.run(
+        ["launchctl", "bootout", f"{domain}/{LAUNCHD_LABEL}"], capture_output=True
+    )
+    result = subprocess.run(
+        ["launchctl", "bootstrap", domain, str(plist_path)],
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode != 0:
+        print(result.stderr.strip(), file=sys.stderr)
+        sys.exit(1)
+    if not feeds_file.exists():
+        CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+        feeds_file.write_text(FEEDS_FILE_EXAMPLE)
+        print(f"created {feeds_file} — add your feed URLs there")
+    print(
+        f"installed {plist_path}: polls every {POLL_SECONDS}s, "
+        f"logs to {STATE_DIR}/launchd.log"
+    )
+
+
+def uninstall_launchd():
+    domain = f"gui/{os.getuid()}"
+    subprocess.run(
+        ["launchctl", "bootout", f"{domain}/{LAUNCHD_LABEL}"], capture_output=True
+    )
+    plist_path = Path.home() / "Library" / "LaunchAgents" / f"{LAUNCHD_LABEL}.plist"
+    if plist_path.exists():
+        plist_path.unlink()
+    print(f"removed {LAUNCHD_LABEL}")
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description="Poll GitLab Atom feeds and notify via macOS Notification Center."
+    )
+    parser.add_argument("urls", nargs="*", help="feed URLs (default: --feeds-file)")
+    parser.add_argument("--feeds-file", type=Path, default=FEEDS_FILE)
+    parser.add_argument("--state-file", type=Path, default=SEEN_FILE)
+    parser.add_argument("--dry-run", action="store_true", help="print, don't notify or save")
+    parser.add_argument("--all", action="store_true", help="notify on all current entries")
+    parser.add_argument("--sound", action="store_true", help='play the "Glass" sound')
+    parser.add_argument("--install-launchd", action="store_true")
+    parser.add_argument("--uninstall-launchd", action="store_true")
+    args = parser.parse_args()
+
+    if args.install_launchd:
+        install_launchd(args.feeds_file)
+        return
+    if args.uninstall_launchd:
+        uninstall_launchd()
+        return
+
+    urls = args.urls or (
+        read_feeds_file(args.feeds_file) if args.feeds_file.exists() else []
+    )
+    if not urls:
+        parser.error(
+            f"no feed URLs — pass them as arguments or fill {args.feeds_file}"
+        )
+
+    first_run = not args.state_file.exists()
+    seen = load_seen(args.state_file)
+    failures = 0
+    new_total = 0
+
+    for url in urls:
+        label = feed_label(url)
+        try:
+            entries = parse_entries(fetch_feed(url))
+        except Exception as exc:  # noqa: BLE001 — report and continue with other feeds
+            print(f"[feed error] {label}: {exc}")
+            failures += 1
+            continue
+
+        fresh = [e for e in entries if e["id"] not in seen]
+        if first_run and not args.all:
+            print(f"[{label}] {len(entries)} entries — seeding state, no notifications")
+            for e in entries:
+                seen.add(e["id"])
+            continue
+
+        for e in fresh:
+            who = f" ({e['author']})" if e["author"] else ""
+            line = f"[{label}] {e['title']}{who} — {e['link']}"
+            if args.dry_run:
+                print(f"[new] {line}")
+            else:
+                notify(f"GitLab: {label}", e["title"] + who, sound=args.sound)
+                log_line(line)
+                print(f"[notify] {line}")
+        new_total += len(fresh)
+        if not args.dry_run:
+            for e in fresh:
+                seen.add(e["id"])
+
+    if not args.dry_run:
+        save_seen(args.state_file, seen)
+    if failures:
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

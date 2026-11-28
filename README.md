@@ -112,6 +112,11 @@ Signup is disabled in config — create users via Admin → Users → New user.
 - Cloudflare ToS has historically restricted "disproportionate non-HTML"
   serving — GitLab is mostly HTML/API so the risk is low, but it's a
   ToS gray zone to be aware of.
+- **Russia reachability** — tested 2026-11-26 from a Moscow ISP: Cloudflare
+  edge works fine (TLS 1.3, HTTP/2, multi-MB transfers). RF filtering of
+  Cloudflare has come and gone since 2024 and varies by ISP, so treat CF as
+  *probably* fine for RF users today, not guaranteed. Where CF is blocked,
+  Tailscale (`docs/fallback-tailscale.md`) is the reliable path.
 - GitLab omnibus first boot is slow; watch `docker compose logs -f gitlab`.
 - Laptop-as-server: suspend is masked and lid-close ignored — keep it on AC
   and ideally Ethernet (it's on Wi-Fi now).

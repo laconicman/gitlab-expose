@@ -61,7 +61,10 @@ class _RedirectGuard(urllib.request.HTTPRedirectHandler):
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         if urlparse(newurl).scheme == "http" and not self.allow_http:
-            return None
+            raise ValueError(
+                f"redirect to cleartext {newurl.split('?', 1)[0]} blocked "
+                "— pass --allow-http to permit"
+            )
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
@@ -126,6 +129,12 @@ def load_seen(path):
     return lines, set(lines)
 
 
+def write_private(path, text, append=False):
+    flags = os.O_WRONLY | os.O_CREAT | (os.O_APPEND if append else os.O_TRUNC)
+    with os.fdopen(os.open(path, flags, 0o600), "a" if append else "w") as fh:
+        fh.write(text)
+
+
 def save_seen(path, order):
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.parent == STATE_DIR:
@@ -134,7 +143,7 @@ def save_seen(path, order):
         except OSError:
             pass
     kept = order[-MAX_SEEN:]
-    path.write_text("\n".join(kept) + "\n")
+    write_private(path, "\n".join(kept) + "\n")
     os.chmod(path, 0o600)
 
 
@@ -161,8 +170,7 @@ def log_line(text):
     except OSError:
         pass
     ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    with LOG_FILE.open("a") as fh:
-        fh.write(f"{ts} {text}\n")
+    write_private(LOG_FILE, f"{ts} {text}\n", append=True)
     os.chmod(LOG_FILE, 0o600)
 
 
@@ -181,7 +189,7 @@ def install_launchd(feeds_file, state_file, sound, allow_http):
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     os.chmod(STATE_DIR, 0o700)
     if not feeds_file.exists():
-        feeds_file.write_text(FEEDS_FILE_EXAMPLE)
+        write_private(feeds_file, FEEDS_FILE_EXAMPLE)
         os.chmod(feeds_file, 0o600)
         print(f"created {feeds_file} — add your feed URLs there")
 

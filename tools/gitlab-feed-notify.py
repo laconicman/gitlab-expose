@@ -54,9 +54,21 @@ def feed_label(url):
     return path or urlparse(url).netloc
 
 
-def fetch_feed(url):
+class _RedirectGuard(urllib.request.HTTPRedirectHandler):
+    def __init__(self, allow_http):
+        self.allow_http = allow_http
+        super().__init__()
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if urlparse(newurl).scheme == "http" and not self.allow_http:
+            return None
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def fetch_feed(url, allow_http=False):
     req = urllib.request.Request(url, headers={"User-Agent": "gitlab-feed-notify/1.0"})
-    with urllib.request.urlopen(req, timeout=30) as resp:
+    opener = urllib.request.build_opener(_RedirectGuard(allow_http))
+    with opener.open(req, timeout=30) as resp:
         return resp.read()
 
 
@@ -116,10 +128,11 @@ def load_seen(path):
 
 def save_seen(path, order):
     path.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        os.chmod(path.parent, 0o700)
-    except OSError:
-        pass
+    if path.parent == STATE_DIR:
+        try:
+            os.chmod(path.parent, 0o700)
+        except OSError:
+            pass
     kept = order[-MAX_SEEN:]
     path.write_text("\n".join(kept) + "\n")
     os.chmod(path, 0o600)
@@ -274,7 +287,7 @@ def main():
                     file=sys.stderr,
                 )
                 continue
-            entries = parse_entries(fetch_feed(url))
+            entries = parse_entries(fetch_feed(url, args.allow_http))
         except Exception as exc:  # noqa: BLE001 — report and continue with other feeds
             print(f"[feed error] {url.split('?', 1)[0]}: {exc}")
             failures += 1
@@ -320,7 +333,7 @@ def main():
 
     if not args.dry_run and (not first_run or succeeded > 0):
         save_seen(args.state_file, order)
-    if failures:
+    if failures or succeeded == 0:
         sys.exit(1)
 
 

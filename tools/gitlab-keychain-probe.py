@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 r"""Probe macOS Keychain GitLab credentials against a GitLab instance's API.
 
-Every login-keychain item whose service/server name matches --match (default:
+Every user-keychain item whose service/server name matches --match (default:
 "gitlab") is looked up with `security find-*-password -w` and tried as a
 PRIVATE-TOKEN against <base>/api/v4/user. Valid tokens get
 /api/v4/personal_access_tokens/self (name, scopes, expiry) plus an admin
@@ -24,6 +24,10 @@ Keychain notes:
 VPN/DNS caveat: if the instance's DNS returns a bogus address (e.g. a
 fake-ip VPN), pin the real one with --resolve HOST:PORT:IP (repeatable);
 find it via `dig @8.8.8.8 <host>` or your split-DNS resolver.
+
+TLS note: probes use curl's default trust store. For an instance with a
+private CA, point CURL_CA_BUNDLE (or SSL_CERT_FILE) at the CA bundle in
+the environment — `security`-level trust is not consulted.
 
 Usage:
   gitlab-keychain-probe.py https://gitlab.example.com
@@ -49,53 +53,64 @@ def run(cmd, **kw):
     return subprocess.run(cmd, **kw)
 
 
+def user_keychains():
+    """User-domain keychains from the search list, in search order."""
+    p = run(["security", "list-keychains"], timeout=30)
+    if p.returncode != 0:
+        sys.exit(f"security list-keychains failed: {p.stderr.strip()}")
+    out = []
+    for line in p.stdout.splitlines():
+        kc = line.strip().strip('"')
+        if kc and not kc.startswith("/Library/Keychains/") and kc not in out:
+            out.append(kc)
+    return out
+
+
 def keychain_items():
-    """Yield (kind, key, account, aux) for genp/inet items in the default keychain.
+    """Yield (kind, key, account, aux) for genp/inet items in user keychains.
 
     aux is (protocol, port, path) for inet items — the attributes
     find-internet-password needs to disambiguate items that share
     server+account — and None for genp items.
     """
-    dk = run(["security", "default-keychain"], timeout=30)
-    if dk.returncode != 0:
-        sys.exit(f"security default-keychain failed: {dk.stderr.strip()}")
-    keychain = dk.stdout.strip().strip('"')
-    p = run(["security", "dump-keychain", keychain], timeout=180)
-    if p.returncode != 0:
-        sys.exit(f"security dump-keychain failed: {p.stderr.strip()}")
     kind = key = acct = proto = port = path = None
-    for line in p.stdout.splitlines():
-        if line.startswith("keychain:"):
-            if kind in ("genp", "inet") and key and acct:
-                yield kind, key, acct, (
-                    (proto, port, path) if kind == "inet" else None)
-            kind = key = acct = proto = port = path = None
-        elif line.startswith("class:"):
-            m = re.search(r'"(\w+)"', line)
-            kind = m.group(1) if m else None
-        else:
-            m = re.match(r'\s*"(acct|svce|srvr|path)"<blob>="(.*)"\s*$', line)
-            if m:
-                name, val = m.groups()
-                if name == "acct":
-                    acct = val
-                elif kind == "genp" and name == "svce":
-                    key = val
-                elif kind == "inet" and name == "srvr":
-                    key = val
-                elif kind == "inet" and name == "path":
-                    path = val
-            elif kind == "inet":
-                m = re.match(r'\s*"port"<uint32>=0x([0-9A-Fa-f]+)', line)
+    for kc in user_keychains():
+        p = run(["security", "dump-keychain", kc], timeout=180)
+        if p.returncode != 0:
+            sys.exit(f"security dump-keychain {kc} failed: {p.stderr.strip()}")
+        for line in p.stdout.splitlines():
+            if line.startswith("keychain:"):
+                if kind in ("genp", "inet") and key and acct:
+                    yield kind, key, acct, (
+                        (proto, port, path) if kind == "inet" else None)
+                kind = key = acct = proto = port = path = None
+            elif line.startswith("class:"):
+                m = re.search(r'"(\w+)"', line)
+                kind = m.group(1) if m else None
+            else:
+                m = re.match(r'\s*"(acct|svce|srvr|path)"<blob>="(.*)"\s*$', line)
                 if m:
-                    port = int(m.group(1), 16)
-                else:
-                    m = re.match(r'\s*"ptcl"<uint32>="([^"]+)"', line)
+                    name, val = m.groups()
+                    if name == "acct":
+                        acct = val
+                    elif kind == "genp" and name == "svce":
+                        key = val
+                    elif kind == "inet" and name == "srvr":
+                        key = val
+                    elif kind == "inet" and name == "path":
+                        path = val
+                elif kind == "inet":
+                    m = re.match(r'\s*"port"<uint32>=0x([0-9A-Fa-f]+)', line)
                     if m:
-                        proto = m.group(1)
-    if kind in ("genp", "inet") and key and acct:
-        yield kind, key, acct, (
-            (proto, port, path) if kind == "inet" else None)
+                        port = int(m.group(1), 16)
+                    else:
+                        m = re.match(r'\s*"ptcl"<uint32>="([^"]+)"', line)
+                        if m:
+                            proto = m.group(1)
+        if kind in ("genp", "inet") and key and acct:
+            yield kind, key, acct, (
+                (proto, port, path) if kind == "inet" else None)
+            kind = key = acct = proto = port = path = None
 
 
 def fetch_secret(kind, key, acct, aux):
@@ -229,8 +244,8 @@ def main():
             print(f"  {kind} {key} / {acct}{suffix}", flush=True)
         return
 
-    if args.base_url.startswith("http://"):
-        print("warning: http:// target — secrets are sent without TLS",
+    if not args.base_url.lower().startswith("https://"):
+        print("warning: non-TLS target — secrets are sent without encryption",
               file=sys.stderr, flush=True)
     print(f"probing {args.base_url} with {len(items)} keychain secret(s); "
           "each is transmitted as a PRIVATE-TOKEN header",

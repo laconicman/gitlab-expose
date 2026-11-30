@@ -9,8 +9,9 @@ check via /api/v4/application/settings. Secrets are masked in the output —
 full values are never printed.
 
 Only probe credentials issued FOR the target instance: a PAT is valid on
-exactly one GitLab, so cross-instance probing yields nothing but 401s and
-leaks token prefixes into logs.
+exactly one GitLab, and every matched secret is transmitted to <base_url>
+as a PRIVATE-TOKEN header — pointing the tool at a foreign instance ships
+those credentials to its operator.
 
 Keychain notes:
 - genp items are matched by service name, inet (internet password) items by
@@ -55,7 +56,11 @@ def keychain_items():
     find-internet-password needs to disambiguate items that share
     server+account — and None for genp items.
     """
-    p = run(["security", "dump-keychain"], timeout=180)
+    dk = run(["security", "default-keychain"], timeout=30)
+    if dk.returncode != 0:
+        sys.exit(f"security default-keychain failed: {dk.stderr.strip()}")
+    keychain = dk.stdout.strip().strip('"')
+    p = run(["security", "dump-keychain", keychain], timeout=180)
     if p.returncode != 0:
         sys.exit(f"security dump-keychain failed: {p.stderr.strip()}")
     kind = key = acct = proto = port = path = None
@@ -116,7 +121,10 @@ def fetch_secret(kind, key, acct, aux):
 
 def api_get(base, path, token, resolves, timeout):
     """GET <base><path> with PRIVATE-TOKEN via curl -K - (token stays off argv)."""
-    cmd = ["curl", "-sS", "-K", "-", "-m", str(timeout), "-w", "\n%{http_code}"]
+    if any(c in token for c in '"\n\r'):
+        return "000", "secret contains a curl-config metacharacter"
+    cmd = ["curl", "-q", "-sS", "-K", "-", "-m", str(timeout),
+           "-w", "\n%{http_code}"]
     for r in resolves:
         cmd += ["--resolve", r]
     cmd.append(base.rstrip("/") + path)
@@ -138,7 +146,9 @@ def api_get(base, path, token, resolves, timeout):
 
 
 def mask(secret):
-    return f"{secret[:8]}…(len {len(secret)})"
+    n = len(secret)
+    show = 8 if n > 12 else n // 2
+    return f"{secret[:show]}…(len {n})"
 
 
 def probe(base, kind, key, acct, secret, resolves, timeout):
@@ -155,9 +165,12 @@ def probe(base, kind, key, acct, secret, resolves, timeout):
 
     try:
         u = json.loads(body)
-        user = f"{u.get('username')} ({u.get('name')})"
     except ValueError:
-        user = "?"
+        u = None
+    if not isinstance(u, dict) or "username" not in u:
+        return (f"{label} {masked} http=200 but not a GitLab user response"
+                f" — target may not be a GitLab API")
+    user = f"{u.get('username')} ({u.get('name')})"
 
     code2, body2 = api_get(base, "/api/v4/personal_access_tokens/self",
                            secret, resolves, timeout)
@@ -215,6 +228,13 @@ def main():
             suffix = f" aux={aux}" if aux else ""
             print(f"  {kind} {key} / {acct}{suffix}", flush=True)
         return
+
+    if args.base_url.startswith("http://"):
+        print("warning: http:// target — secrets are sent without TLS",
+              file=sys.stderr, flush=True)
+    print(f"probing {args.base_url} with {len(items)} keychain secret(s); "
+          "each is transmitted as a PRIVATE-TOKEN header",
+          file=sys.stderr, flush=True)
 
     for kind, key, acct, aux in items:
         label = f"[{kind} {key} / {acct}]"

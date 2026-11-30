@@ -92,6 +92,9 @@ Signup is disabled in config — create users via Admin → Users → New user.
   what public SIP still requires
 - `tools/gitlab-feed-notify.py` — polls `.atom` feeds → macOS notifications
   (optional 5-min LaunchAgent; see `docs/feeds.md`)
+- `tools/gitlab-keychain-probe.py` — probes Keychain-stored GitLab tokens
+  against an instance's API (validity, PAT scopes/expiry, admin); docstring
+  has the usage, the cross-instance rule, and the `--resolve` VPN workaround
 
 ## Notes / gotchas
 

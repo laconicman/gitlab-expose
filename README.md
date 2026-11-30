@@ -60,10 +60,13 @@ Prereqs **you** must do first (can't be automated):
 Then from your workstation:
 
 ```bash
-# from inside the clone (any subdirectory works); uploads contents, safe
-# to re-run — wipe ~/gitlab-expose on the host first if deleted files must go:
+# from inside the clone (any subdirectory works) — uploads tracked files at
+# HEAD plus instance.env; host-side gitlab/.env is never touched by the
+# upload (it lives only on the host). Re-running overwrites in place;
+# wiping ~/gitlab-expose first removes gitlab/.env too — back it up.
 ssh <ssh-alias> 'mkdir -p gitlab-expose'
-scp -r "$(git rev-parse --show-toplevel)/." <ssh-alias>:gitlab-expose/
+git archive --format=tar HEAD | ssh <ssh-alias> 'tar -xf - -C gitlab-expose'
+scp "$(git rev-parse --show-toplevel)/instance.env" <ssh-alias>:gitlab-expose/instance.env
 ssh <ssh-alias> 'cd gitlab-expose && cp -n gitlab/.env.example gitlab/.env'
 # edit gitlab/.env on <host>: GITLAB_DOMAIN=git.<domain>
 ssh <ssh-alias> 'cd gitlab-expose && bash scripts/setup.sh'

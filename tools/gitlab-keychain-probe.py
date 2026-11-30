@@ -20,6 +20,10 @@ Keychain notes:
   first access — click "Always Allow" to keep runs unattended.
 - `security dump-keychain` is used for enumeration only (attributes, no
   secrets) and can take several seconds on a large keychain.
+- Items sharing service+account across keychains collapse to one row:
+  `security find-*` resolves via the search list and cannot address a
+  specific keychain, so the first match in search order is what gets
+  probed — same semantics as the lookup itself.
 
 VPN/DNS caveat: if the instance's DNS returns a bogus address (e.g. a
 fake-ip VPN), pin the real one with --resolve HOST:PORT:IP (repeatable);
@@ -27,7 +31,8 @@ find it via `dig @8.8.8.8 <host>` or your split-DNS resolver.
 
 TLS note: probes use curl's default trust store. For an instance with a
 private CA, point CURL_CA_BUNDLE (or SSL_CERT_FILE) at the CA bundle in
-the environment — `security`-level trust is not consulted.
+the environment — `security`-level trust is not consulted, and env-var
+support depends on the curl build's TLS backend.
 
 Usage:
   gitlab-keychain-probe.py https://gitlab.example.com

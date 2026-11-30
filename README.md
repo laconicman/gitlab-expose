@@ -1,9 +1,10 @@
 # gitlab-expose
 
-Self-hosted **GitLab CE** on the home notebook `pac-audit` (Ubuntu,
-`pak-audit.local`, `192.168.50.129`), exposed to the internet through a
-**Cloudflare Tunnel** — because the ISP puts the connection behind **CGNAT**,
-so classic DDNS+port-forwarding (path A) is impossible on IPv4.
+Self-hosted **GitLab CE** on a home server, exposed to the internet
+through a **Cloudflare Tunnel** — because the ISP puts the connection
+behind **CGNAT**, so classic DDNS+port-forwarding (path A) is impossible
+on IPv4. Concrete host values (names, IPs, tailnet) live in the
+gitignored `instance.env` — see `instance.env.example`.
 
 Audience: personal + a few collaborators. A **Tailscale** fallback is
 documented in `docs/fallback-tailscale.md`. SIP test infra can share the
@@ -13,12 +14,13 @@ machine — see `docs/sip.md`.
 
 Measured on 2026-11-26 (re-verified from the 2026-11-15 session):
 
-- Router WAN IP is `10.76.119.181` (private) — asked via NAT-PMP; the world
-  sees `5.228.118.105`. **CGNAT confirmed** → nothing forwarded on the ASUS
-  router can reach the internet. Path A is dead until/unless the ISP sells a
-  public IP (~$1–3/mo) — then `docs/domain-options.md` §ASUS covers it.
-- `pac-audit` has 7.1 GB RAM, 4 cores, 417 GB free — GitLab omnibus fits
-  with tuning + a swapfile the setup script creates.
+- The router's WAN address (asked via NAT-PMP) is private while the public
+  egress IP differs — **CGNAT confirmed** (both values in `instance.env`).
+  Nothing forwarded on the router can reach the internet. Path A is dead
+  until/unless the ISP sells a public IP (~$1–3/mo) — then the
+  router-DDNS section of `docs/domain-options.md` covers it.
+- GitLab omnibus fits a small home server — the setup script adds a 4 GB
+  swapfile, validated on an 8 GB-class machine.
 - Cloudflare Tunnel = outbound-only QUIC connection, works under any NAT,
   auto TLS, free. Costs: needs a domain on Cloudflare DNS (free domains
   documented in `docs/domain-options.md`), 100 MB/request upload cap on the
@@ -31,7 +33,7 @@ Measured on 2026-11-26 (re-verified from the 2026-11-15 session):
 
 ```
 internet ──https──> git.<domain>  (Cloudflare edge, free plan)
-                          │ QUIC/HTTP2 tunnel (outbound from pac-audit)
+                          │ QUIC/HTTP2 tunnel (outbound from <host>)
                     cloudflared (systemd)
                           │ http://localhost:8081
                     gitlab container nginx (plain HTTP)
@@ -48,18 +50,18 @@ Prereqs **you** must do first (can't be automated):
 1. **Domain** — register a free one per `docs/domain-options.md` (pp.ua via
    nic.ua is fastest; eu.org is the slower backup), add it to a free
    Cloudflare account, set the assigned nameservers at the registrar.
-2. Have `pac-audit` SSH access (`ssh nb`).
+2. Have SSH access to the host (`ssh <host>` — see `instance.env`).
 
 Then on this Mac:
 
 ```bash
-scp -r ~/Documents/Code/gitlab-expose nb:
-ssh nb 'cd gitlab-expose && cp gitlab/.env.example gitlab/.env'
-# edit gitlab/.env on pac-audit: GITLAB_DOMAIN=git.<your-domain>
-ssh nb 'cd gitlab-expose && bash scripts/pac-audit-setup.sh'
+scp -r ~/Documents/Code/gitlab-expose <host>:
+ssh <host> 'cd gitlab-expose && cp gitlab/.env.example gitlab/.env'
+# edit gitlab/.env on <host>: GITLAB_DOMAIN=git.<your-domain>
+ssh <host> 'cd gitlab-expose && bash scripts/setup.sh'
 ```
 
-The script (asks for `audit`'s sudo password): installs Docker, creates a
+The script (asks for the sudo password): installs Docker, creates a
 4 GB swapfile, starts GitLab, installs cloudflared, walks the interactive
 tunnel steps (`cloudflared tunnel login` opens a browser — pick your domain's
 zone), installs the systemd service, disables suspend.
@@ -67,7 +69,7 @@ zone), installs the systemd service, disables suspend.
 GitLab's first boot takes 5–10 min. Then:
 
 ```bash
-ssh nb 'sudo docker exec gitlab cat /etc/gitlab/initial_root_password'
+ssh <host> 'sudo docker exec gitlab cat /etc/gitlab/initial_root_password'
 # open https://git.<your-domain>, sign in as root, change the password
 ```
 
@@ -80,11 +82,13 @@ Signup is disabled in config — create users via Admin → Users → New user.
   RAM tuning)
 - `gitlab/.env.example` → copy to `gitlab/.env`, set `GITLAB_DOMAIN` (must live
   next to the compose file — that's where compose reads it)
+- `instance.env.example` → copy to `instance.env` (gitignored): the concrete
+  values the `<host>`/`<node>`/`<tailnet>`/`<lan-*>` placeholders stand for
 - `cloudflared/config.yml` — ingress template (filled by the setup script)
-- `scripts/pac-audit-setup.sh` — the whole machine-side setup
+- `scripts/setup.sh` — the whole machine-side setup
 - `docs/domain-options.md` — free domain routes (pp.ua, eu.org), why shared
-  DDNS can't work with Cloudflare, ASUS `asuscomm.com` middle option,
-  paid fallback
+  DDNS can't work with Cloudflare, router-bundled DDNS (ASUS example)
+  middle option, paid fallback
 - `docs/fallback-tailscale.md` — switch to Tailscale if CF fails
 - `docs/verify.md` — health checks
 - `docs/feeds.md` — GitLab Atom/iCal feeds, feed token, desktop notifications
@@ -125,7 +129,7 @@ Signup is disabled in config — create users via Admin → Users → New user.
   Tailscale (`docs/fallback-tailscale.md`) is the reliable path.
 - GitLab omnibus first boot is slow; watch `docker compose logs -f gitlab`.
 - Laptop-as-server: suspend is masked and lid-close ignored — keep it on AC
-  and ideally Ethernet (it's on Wi-Fi now).
+  and prefer Ethernet to Wi-Fi.
 
 ## Backups
 
@@ -133,7 +137,7 @@ GitLab's only backup mechanism is `gitlab-backup create` inside the container �
 cron it once the instance holds real data:
 
 ```bash
-# on pac-audit, e.g. nightly at 04:00, artifacts land in /var/opt/gitlab/backups
+# on <host>, e.g. nightly at 04:00, artifacts land in /var/opt/gitlab/backups
 0 4 * * * root docker exec gitlab gitlab-backup create CRON=1
 ```
 

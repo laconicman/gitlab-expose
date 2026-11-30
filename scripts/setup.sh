@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Sets up Docker + GitLab CE + cloudflared on pac-audit (Ubuntu).
+# Sets up Docker + GitLab CE + cloudflared on a Debian/Ubuntu host.
 # Run as the unprivileged user — it asks for your sudo password where needed:
 #     cd gitlab-expose && cp gitlab/.env.example gitlab/.env   # edit GITLAB_DOMAIN first
-#     bash scripts/pac-audit-setup.sh
+#     bash scripts/setup.sh
 # Idempotent: each step skips itself when already done.
 set -euo pipefail
 
@@ -31,7 +31,7 @@ if ! sudo docker compose version >/dev/null 2>&1; then
     echo "     installed docker-compose-plugin"
 fi
 
-echo "==> 2/6  Swap (4G — GitLab + future services need headroom on 7.1GB RAM)"
+echo "==> 2/6  Swap (4G — headroom for GitLab + future services on ≤8 GB hosts)"
 if swapon --show | grep -q .; then
     echo "     swap already active: $(swapon --show=NAME,SIZE --noheadings)"
 else
@@ -96,7 +96,7 @@ sudo systemctl enable --now cloudflared
 sleep 2
 systemctl is-active cloudflared | sed 's/^/     cloudflared service: /'
 
-echo "==> 6/6  Keep the notebook awake"
+echo "==> 6/6  Keep the host awake"
 sudo mkdir -p /etc/systemd/logind.conf.d
 printf '[Login]\nHandleLidSwitch=ignore\nHandleLidSwitchExternalPower=ignore\nIdleAction=ignore\n' \
     | sudo tee /etc/systemd/logind.conf.d/server.conf >/dev/null

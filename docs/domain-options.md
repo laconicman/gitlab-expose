@@ -80,17 +80,16 @@ can't be delegated to Cloudflare anyway. Free/shared DDNS subdomains
   renewal after — disable auto-renew or transfer out).
 - Verification takes days; only worth it if you're already a student.
 
-## 2. Middle option — ASUS `*.asuscomm.com`
+## 2. Middle option — router-bundled DDNS (ASUS `*.asuscomm.com`)
 
-The ASUS router (192.168.50.1) offers free DDNS hostnames
-(`yourname.asuscomm.com`) that track the WAN IP automatically.
+Many home routers bundle a free DDNS service — ASUS, for example, offers
+`*.asuscomm.com` hostnames that track the WAN IP automatically.
 
 **Why it can't work here**: DDNS resolves to the router's WAN IP — which is
-the *private* CGNAT address `10.76.119.181`. The name would resolve to an
-address nobody on the internet can route to. It becomes useful only if the
-ISP later sells you a public IP — at that point path A (DDNS + port forward,
-see `nextcloud-expose/docs/alternatives.md` §A/F) opens up and no tunnel is
-needed at all.
+the *private* CGNAT address (measured value in `instance.env`). The name
+would resolve to an address nobody on the internet can route to. It becomes
+useful only if the ISP later sells you a public IP — at that point path A
+(DDNS + port forwarding) opens up and no tunnel is needed at all.
 
 ## 3. Paid fallback — ~$10/yr
 
@@ -135,14 +134,14 @@ nameservers** — their forms want the NS pair Cloudflare assigns.
    the working mitigation in the 2024–25 blocking wave; TLS 1.3 works from
    RF as of 2026-11, so it's cheap insurance, not a fix.
 8. **Zero Trust / tunnel**: the setup script runs `cloudflared tunnel
-   login` on pac-audit — it prints a URL; open it in any browser, pick
-   your zone, and `cert.pem` lands in `~/.cloudflared` on pac-audit
+   login` on <host> — it prints a URL; open it in any browser, pick
+   your zone, and `cert.pem` lands in `~/.cloudflared` on <host>
    (headless is fine — the cert downloads to the machine that ran login).
    Dashboard alternative: Zero Trust → Networks → Tunnels.
 9. **DNS route**: `cloudflared tunnel route dns gitlab git.<domain>`
    creates the CNAME `git.<domain>` → `<tunnel-id>.cfargotunnel.com`
    automatically — no manual DNS record needed. Steps 8–9 are what
-   `scripts/pac-audit-setup.sh` §5 does for you.
+   `scripts/setup.sh` §5 does for you.
 10. **Verify**: `dig +short git.<domain>` → Cloudflare IPs;
     `curl -sI https://git.<domain>` → GitLab sign-in page.
 
@@ -155,8 +154,8 @@ nothing installed — no Tailscale, no cloudflared. Four architectures:
 |---|---|---|---|---|
 | **A. Cloudflare Tunnel** (this repo) | none | yes — CF zone | nameserver change at registrar (nothing if bought at CF Registrar) | NS pair at registrar; `git.<domain>` CNAME auto-created by `cloudflared tunnel route dns` |
 | **B. Tailscale Funnel** | none | **no** | tailnet ACL (`funnel` nodeAttr) | none — `https://<node>.<tailnet>.ts.net`; HTTPS only, ports 443/8443/10000, **no SSH** |
-| **C. Plain DNS → nb IPv6** | none | yes — any DNS host | DNS record write access | `AAAA git.<domain>` → nb v6; cert via DNS-01 (needs a DNS API: deSEC free tier, Cloudflare, …) |
-| **D. VPS relay** | none | yes — any DNS host | DNS `A` record + VPS access | `A git.<domain>` → VPS IP; VPS proxies to nb over WireGuard/Tailscale |
+| **C. Plain DNS → <host> IPv6** | none | yes — any DNS host | DNS record write access | `AAAA git.<domain>` → host v6; cert via DNS-01 (needs a DNS API: deSEC free tier, Cloudflare, …) |
+| **D. VPS relay** | none | yes — any DNS host | DNS `A` record + VPS access | `A git.<domain>` → VPS IP; VPS proxies to <host> over WireGuard/Tailscale |
 
 - **A is the plan this repo implements.** `cloudflared` dials *out*, so
   CGNAT is irrelevant; the CF edge terminates TLS (Universal SSL) and
@@ -174,13 +173,12 @@ nothing installed — no Tailscale, no cloudflared. Four architectures:
   at (CGNAT), so only IPv6-capable mates can connect — v4-only networks
   are locked out entirely — and only if the host actually listens on
   `[::]:443` publicly; an `AAAA` record alone opens no listener. It also
-  still needs DNS-01 for the cert (the
-  ACME inbound block in `next-session-svacer.md`), and general inbound
-  :443 reachability is unverified — the only observed failures were
-  Let's Encrypt validators, which may be ACME-specific DPI. Don't build
-  the primary path on it.
+  still needs DNS-01 for the cert — HTTP-01 has no inbound path either —
+  and general inbound :443 reachability is unverified: the only observed
+  failures were Let's Encrypt validators, which may be ACME-specific DPI.
+  Don't build the primary path on it.
 - **D** is the escape hatch if Cloudflare itself becomes unacceptable: a
-  ~$4/mo VPS with public v4+v6 terminates TLS and proxies to nb over a
+  ~$4/mo VPS with public v4+v6 terminates TLS and proxies to <host> over a
   tunnel. You need plain `A`/`AAAA` record control at any DNS provider —
   plus the VPS and one more moving part. Strictly worse than A unless CF
   is off the table.

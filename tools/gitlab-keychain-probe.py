@@ -36,7 +36,7 @@ support depends on the curl build's TLS backend.
 
 Usage:
   gitlab-keychain-probe.py https://gitlab.example.com
-  gitlab-keychain-probe.py http://192.168.1.20:8081 --match 'pac-audit|192\.168\.1\.20'
+  gitlab-keychain-probe.py http://192.168.1.20:8081 --match '<host>|192\.168\.1\.20'
   gitlab-keychain-probe.py https://gitlab.example.com --list-only
 """
 

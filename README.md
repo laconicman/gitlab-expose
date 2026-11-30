@@ -51,6 +51,8 @@ Prereqs **you** must do first (can't be automated):
    nic.ua is fastest; eu.org is the slower backup), add it to a free
    Cloudflare account, set the assigned nameservers at the registrar.
 2. Have SSH access to the host (`ssh <host>` — see `instance.env`).
+3. `cp instance.env.example instance.env` and fill in your values — every
+   `<...>` placeholder in the docs stands for what's in there.
 
 Then from your workstation:
 

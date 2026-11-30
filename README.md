@@ -65,7 +65,7 @@ Then from your workstation:
 # upload (it lives only on the host). Re-running overwrites in place;
 # wiping ~/gitlab-expose first removes gitlab/.env too — back it up.
 ssh <ssh-alias> 'mkdir -p gitlab-expose'
-git archive --format=tar HEAD | ssh <ssh-alias> 'tar -xf - -C gitlab-expose'
+git -C "$(git rev-parse --show-toplevel)" archive --format=tar HEAD | ssh <ssh-alias> 'tar -xf - -C gitlab-expose'
 scp "$(git rev-parse --show-toplevel)/instance.env" <ssh-alias>:gitlab-expose/instance.env
 ssh <ssh-alias> 'cd gitlab-expose && cp -n gitlab/.env.example gitlab/.env'
 # edit gitlab/.env on <host>: GITLAB_DOMAIN=git.<domain>

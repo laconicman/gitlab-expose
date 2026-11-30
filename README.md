@@ -53,8 +53,9 @@ Prereqs **you** must do first (can't be automated):
 2. Have SSH access to the host (`ssh <host>` — see `instance.env`).
 3. `cp instance.env.example instance.env` and fill in your values — the
    `<host>`/`<node>`/`<tailnet>`/`<lan-*>`/`<router-ip>` placeholders stand
-   for what's in there (`<domain>` is configured separately as
-   `GITLAB_DOMAIN` in `gitlab/.env`, set below).
+   for what's in there. `<domain>` is the registered domain; GitLab's
+   hostname is `git.<domain>`, set as `GITLAB_DOMAIN` in `gitlab/.env`
+   below.
 
 Then from your workstation:
 

@@ -19,7 +19,7 @@ systemctl is-enabled cloudflared docker    # both enabled
 ## From the internet (any device, no VPN)
 
 ```bash
-curl -sI https://git.<your-domain>         # 200/302 via Cloudflare, valid cert
+curl -sI https://git.<domain>         # 200/302 via Cloudflare, valid cert
 ```
 
 - Browser → sign in as `root` with the initial password → **change it**

@@ -52,12 +52,12 @@ Prereqs **you** must do first (can't be automated):
    Cloudflare account, set the assigned nameservers at the registrar.
 2. Have SSH access to the host (`ssh <host>` — see `instance.env`).
 
-Then on this Mac:
+Then from your workstation:
 
 ```bash
 scp -r ~/Documents/Code/gitlab-expose <host>:
 ssh <host> 'cd gitlab-expose && cp gitlab/.env.example gitlab/.env'
-# edit gitlab/.env on <host>: GITLAB_DOMAIN=git.<your-domain>
+# edit gitlab/.env on <host>: GITLAB_DOMAIN=git.<domain>
 ssh <host> 'cd gitlab-expose && bash scripts/setup.sh'
 ```
 
@@ -70,7 +70,7 @@ GitLab's first boot takes 5–10 min. Then:
 
 ```bash
 ssh <host> 'sudo docker exec gitlab cat /etc/gitlab/initial_root_password'
-# open https://git.<your-domain>, sign in as root, change the password
+# open https://git.<domain>, sign in as root, change the password
 ```
 
 Signup is disabled in config — create users via Admin → Users → New user.

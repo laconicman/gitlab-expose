@@ -60,8 +60,10 @@ Prereqs **you** must do first (can't be automated):
 Then from your workstation:
 
 ```bash
-# from inside the clone (any subdirectory works):
-scp -r "$(git rev-parse --show-toplevel)" <ssh-alias>:gitlab-expose
+# from inside the clone (any subdirectory works); uploads contents, safe
+# to re-run — wipe ~/gitlab-expose on the host first if deleted files must go:
+ssh <ssh-alias> 'mkdir -p gitlab-expose'
+scp -r "$(git rev-parse --show-toplevel)/." <ssh-alias>:gitlab-expose/
 ssh <ssh-alias> 'cd gitlab-expose && cp -n gitlab/.env.example gitlab/.env'
 # edit gitlab/.env on <host>: GITLAB_DOMAIN=git.<domain>
 ssh <ssh-alias> 'cd gitlab-expose && bash scripts/setup.sh'

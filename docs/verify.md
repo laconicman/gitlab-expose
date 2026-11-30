@@ -4,7 +4,7 @@ After `scripts/setup.sh` + GitLab first boot (~5–10 min, watch
 `sudo docker compose -f gitlab/docker-compose.yaml logs -f gitlab` for
 "GitLab is up and running").
 
-## On `<host>` (`ssh <host>`)
+## On `<host>` (`ssh <ssh-alias>`)
 
 ```bash
 sudo docker ps --filter name=gitlab        # gitlab/gitlab-ce Up, healthy eventually

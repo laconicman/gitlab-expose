@@ -50,20 +50,20 @@ Prereqs **you** must do first (can't be automated):
 1. **Domain** — register a free one per `docs/domain-options.md` (pp.ua via
    nic.ua is fastest; eu.org is the slower backup), add it to a free
    Cloudflare account, set the assigned nameservers at the registrar.
-2. Have SSH access to the host (`ssh <host>` — see `instance.env`).
+2. Have SSH access to the host (`ssh <ssh-alias>` — alias in `instance.env`).
 3. `cp instance.env.example instance.env` and fill in your values — the
-   `<host>`/`<node>`/`<tailnet>`/`<lan-*>`/`<router-ip>` placeholders stand
-   for what's in there. `<domain>` is the registered domain; GitLab's
-   hostname is `git.<domain>`, set as `GITLAB_DOMAIN` in `gitlab/.env`
-   below.
+   `<host>`/`<ssh-alias>`/`<node>`/`<tailnet>`/`<lan-*>`/`<router-ip>`
+   placeholders stand for what's in there. `<domain>` is the registered
+   domain; GitLab's hostname is `git.<domain>`, set as `GITLAB_DOMAIN` in
+   `gitlab/.env` below.
 
 Then from your workstation:
 
 ```bash
-scp -r ~/Documents/Code/gitlab-expose <host>:
-ssh <host> 'cd gitlab-expose && cp gitlab/.env.example gitlab/.env'
+scp -r gitlab-expose <ssh-alias>:
+ssh <ssh-alias> 'cd gitlab-expose && cp -n gitlab/.env.example gitlab/.env'
 # edit gitlab/.env on <host>: GITLAB_DOMAIN=git.<domain>
-ssh <host> 'cd gitlab-expose && bash scripts/setup.sh'
+ssh <ssh-alias> 'cd gitlab-expose && bash scripts/setup.sh'
 ```
 
 The script (asks for the sudo password): installs Docker, creates a
@@ -74,7 +74,7 @@ zone), installs the systemd service, disables suspend.
 GitLab's first boot takes 5–10 min. Then:
 
 ```bash
-ssh <host> 'sudo docker exec gitlab cat /etc/gitlab/initial_root_password'
+ssh <ssh-alias> 'sudo docker exec gitlab cat /etc/gitlab/initial_root_password'
 # open https://git.<domain>, sign in as root, change the password
 ```
 
@@ -88,8 +88,8 @@ Signup is disabled in config — create users via Admin → Users → New user.
 - `gitlab/.env.example` → copy to `gitlab/.env`, set `GITLAB_DOMAIN` (must live
   next to the compose file — that's where compose reads it)
 - `instance.env.example` → copy to `instance.env` (gitignored): the concrete
-  values the `<host>`/`<node>`/`<tailnet>`/`<lan-host>`/`<lan-ip>`/
-  `<router-ip>` placeholders stand for
+  values the `<host>`/`<ssh-alias>`/`<node>`/`<tailnet>`/`<lan-host>`/
+  `<lan-ip>`/`<router-ip>` placeholders stand for
 - `cloudflared/config.yml` — ingress template (filled by the setup script)
 - `scripts/setup.sh` — the whole machine-side setup
 - `docs/domain-options.md` — free domain routes (pp.ua, eu.org), why shared

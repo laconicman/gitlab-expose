@@ -4,7 +4,7 @@ After `scripts/setup.sh` + GitLab first boot (~5–10 min, watch
 `sudo docker compose -f gitlab/docker-compose.yaml logs -f gitlab` for
 "GitLab is up and running").
 
-## On <host> (`ssh <host>`)
+## On `<host>` (`ssh <host>`)
 
 ```bash
 sudo docker ps --filter name=gitlab        # gitlab/gitlab-ce Up, healthy eventually
@@ -28,7 +28,7 @@ curl -sI https://git.<domain>         # 200/302 via Cloudflare, valid cert
   `git clone https://git.<domain>/<group>/<repo>.git`
 - Push a commit — exercises git smart-HTTP through the tunnel end to end
 - Check **Admin → Monitoring → System info / Gitaly** for obvious errors;
-  RAM: `free -h` on <host> should stay >1 GB available (tuning should hold)
+  RAM: `free -h` on `<host>` should stay >1 GB available (tuning should hold)
 
 ## SSH clone (LAN / tailnet only — not via Cloudflare)
 

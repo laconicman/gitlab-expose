@@ -59,7 +59,7 @@ Either way the mate-side setup is identical: install the client
 The container config already speaks plain HTTP on `127.0.0.1:8081` — exactly
 what `tailscale serve` wants as a backend.
 
-1. Install + join tailnet on <host>:
+1. Install + join tailnet on `<host>`:
 
    ```bash
    curl -fsSL https://tailscale.com/install.sh | sudo sh
@@ -138,7 +138,7 @@ Prereqs and limits:
 - State-changing `tailscale` commands (`serve`, `cert`, `funnel`) need root,
   or run once `sudo tailscale set --operator=$USER` so the CLI works
   unprivileged.
-- If <host> is reinstalled or rejoins under a new node name, re-run
+- If `<host>` is reinstalled or rejoins under a new node name, re-run
   `tailscale serve` — it restores only tailnet-private access. If the node
   was publicly exposed, re-run `tailscale funnel --bg <port>` as well (it
   needs the `funnel` nodeAttr in tailnet policy) — don't funnel a

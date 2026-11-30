@@ -134,8 +134,8 @@ nameservers** — their forms want the NS pair Cloudflare assigns.
    the working mitigation in the 2024–25 blocking wave; TLS 1.3 works from
    RF as of 2026-11, so it's cheap insurance, not a fix.
 8. **Zero Trust / tunnel**: the setup script runs `cloudflared tunnel
-   login` on <host> — it prints a URL; open it in any browser, pick
-   your zone, and `cert.pem` lands in `~/.cloudflared` on <host>
+   login` on `<host>` — it prints a URL; open it in any browser, pick
+   your zone, and `cert.pem` lands in `~/.cloudflared` on `<host>`
    (headless is fine — the cert downloads to the machine that ran login).
    Dashboard alternative: Zero Trust → Networks → Tunnels.
 9. **DNS route**: `cloudflared tunnel route dns gitlab git.<domain>`
@@ -154,8 +154,8 @@ nothing installed — no Tailscale, no cloudflared. Four architectures:
 |---|---|---|---|---|
 | **A. Cloudflare Tunnel** (this repo) | none | yes — CF zone | nameserver change at registrar (nothing if bought at CF Registrar) | NS pair at registrar; `git.<domain>` CNAME auto-created by `cloudflared tunnel route dns` |
 | **B. Tailscale Funnel** | none | **no** | tailnet ACL (`funnel` nodeAttr) | none — `https://<node>.<tailnet>.ts.net`; HTTPS only, ports 443/8443/10000, **no SSH** |
-| **C. Plain DNS → <host> IPv6** | none | yes — any DNS host | DNS record write access | `AAAA git.<domain>` → host v6; cert via DNS-01 (needs a DNS API: deSEC free tier, Cloudflare, …) |
-| **D. VPS relay** | none | yes — any DNS host | DNS `A` record + VPS access | `A git.<domain>` → VPS IP; VPS proxies to <host> over WireGuard/Tailscale |
+| **C. Plain DNS → `<host>` IPv6** | none | yes — any DNS host | DNS record write access | `AAAA git.<domain>` → host v6; cert via DNS-01 (needs a DNS API: deSEC free tier, Cloudflare, …) |
+| **D. VPS relay** | none | yes — any DNS host | DNS `A` record + VPS access | `A git.<domain>` → VPS IP; VPS proxies to `<host>` over WireGuard/Tailscale |
 
 - **A is the plan this repo implements.** `cloudflared` dials *out*, so
   CGNAT is irrelevant; the CF edge terminates TLS (Universal SSL) and
@@ -178,7 +178,7 @@ nothing installed — no Tailscale, no cloudflared. Four architectures:
   failures were Let's Encrypt validators, which may be ACME-specific DPI.
   Don't build the primary path on it.
 - **D** is the escape hatch if Cloudflare itself becomes unacceptable: a
-  ~$4/mo VPS with public v4+v6 terminates TLS and proxies to <host> over a
+  ~$4/mo VPS with public v4+v6 terminates TLS and proxies to `<host>` over a
   tunnel. You need plain `A`/`AAAA` record control at any DNS provider —
   plus the VPS and one more moving part. Strictly worse than A unless CF
   is off the table.

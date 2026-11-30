@@ -51,8 +51,10 @@ Prereqs **you** must do first (can't be automated):
    nic.ua is fastest; eu.org is the slower backup), add it to a free
    Cloudflare account, set the assigned nameservers at the registrar.
 2. Have SSH access to the host (`ssh <host>` — see `instance.env`).
-3. `cp instance.env.example instance.env` and fill in your values — every
-   `<...>` placeholder in the docs stands for what's in there.
+3. `cp instance.env.example instance.env` and fill in your values — the
+   `<host>`/`<node>`/`<tailnet>`/`<lan-*>`/`<router-ip>` placeholders stand
+   for what's in there (`<domain>` is configured separately as
+   `GITLAB_DOMAIN` in `gitlab/.env`, set below).
 
 Then from your workstation:
 

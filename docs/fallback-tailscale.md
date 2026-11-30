@@ -22,8 +22,8 @@ filtered. Differences vs the CF path:
    account or plain email works; the free Personal plan needs no card and
    covers a small team (~100 devices).
 2. **Name the tailnet** — first login asks for a tailnet name; you get
-   `<name>.ts.net` (e.g. `taila1b2c.ts.net`). Every node URL is
-   `<machine>.<name>.ts.net` — write it down. The suffix is auto-assigned
+   `<tailnet>.ts.net` (e.g. `taila1b2c.ts.net`). Every node URL is
+   `<node>.<tailnet>.ts.net` — write it down. The suffix is auto-assigned
    and unrelated to your login: account `you@gmail.com` can live on
    `<tailnet>.ts.net` — node FQDNs always use the *tailnet* domain, never
    the account name.
@@ -46,7 +46,7 @@ filtered. Differences vs the CF path:
 
 - **Invite them as users** (simplest): admin console → *Users* → *Invite
   users* → mates install the Tailscale client and log in; their devices
-  join your tailnet and reach `https://<node>.<name>.ts.net` directly.
+  join your tailnet and reach `https://<node>.<tailnet>.ts.net` directly.
 - **Share just the node** (more private): don't invite; on the machine's
   page in the admin console use *Share* — mates keep their own tailnets
   and must **accept the share** before it activates. Revocable individually.
@@ -127,8 +127,8 @@ Prereqs and limits:
 
 ## Day-to-day
 
-- Mate opens `https://<node>.<name>.ts.net` — valid cert, no warnings.
-- `git clone https://<node>.<name>.ts.net/group/repo.git` — clone URLs
+- Mate opens `https://<node>.<tailnet>.ts.net` — valid cert, no warnings.
+- `git clone https://<node>.<tailnet>.ts.net/group/repo.git` — clone URLs
   in the UI are already correct because `external_url` says ts.net.
 - `sudo tailscale serve status` / `sudo tailscale serve reset` — inspect or
   remove the exposure. `serve reset` and `funnel reset` clear the same

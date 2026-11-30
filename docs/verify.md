@@ -59,8 +59,8 @@ bodies aren't limited).
 
 ## Negative checks
 
-- `http://<lan-ip>:8081` from LAN must **fail** (loopback-only binding) —
-  wait, actually `127.0.0.1:8081` is loopback so LAN can't reach it at all. Good.
+- `http://<lan-ip>:8081` from LAN must **fail** — `:8081` is bound to
+  loopback only, so nothing off-host can reach it.
 - `https://git.<domain>` must fail for unauthenticated sign-up attempts —
   sign-up form shouldn't exist (`gitlab_signup_enabled=false`).
 - Any hostname other than `git.<domain>` on the tunnel → CF 404 page.

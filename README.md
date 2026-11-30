@@ -12,7 +12,7 @@ machine — see `docs/sip.md`.
 
 ## Why this path
 
-Measured on 2026-11-26 (re-verified from the 2026-11-15 session):
+Measured 2026-11-26 (first measured 2026-11-15):
 
 - The router's WAN address (asked via NAT-PMP) is private while the public
   egress IP differs — **CGNAT confirmed** (both values in `instance.env`).
@@ -104,7 +104,7 @@ Signup is disabled in config — create users via Admin → Users → New user.
 
 - **Git over SSH publicly won't work** through CF Tunnel (HTTP-only). Public
   collaborators clone/push over `https://git.<domain>/...`. SSH clone works
-  on the tailnet/LAN as `ssh://git@<host>:2222/...` — see verify.md.
+  on the tailnet/LAN as `ssh://git@<host>:2222/...` — see `docs/verify.md`.
 - **CF free plan: 100 MB per request body.** Clones/pulls are fine (large
   *responses* are unlimited). **Pushes >~100 MB get HTTP 413** — git
   smart-HTTP doesn't chunk. Workarounds: push incrementally (each POST only
@@ -122,7 +122,7 @@ Signup is disabled in config — create users via Admin → Users → New user.
 - Cloudflare ToS has historically restricted "disproportionate non-HTML"
   serving — GitLab is mostly HTML/API so the risk is low, but it's a
   ToS gray zone to be aware of.
-- **Russia reachability** — tested 2026-11-26 from a Moscow ISP: Cloudflare
+- **Russia reachability** — tested 2026-11-26 from a Russian ISP: Cloudflare
   edge works fine (TLS 1.3, HTTP/2, multi-MB transfers). RF filtering of
   Cloudflare has come and gone since 2024 and varies by ISP, so treat CF as
   *probably* fine for RF users today, not guaranteed. Where CF is blocked,

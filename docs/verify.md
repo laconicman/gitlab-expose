@@ -1,10 +1,10 @@
 # Verify
 
-After `scripts/pac-audit-setup.sh` + GitLab first boot (~5–10 min, watch
+After `scripts/setup.sh` + GitLab first boot (~5–10 min, watch
 `sudo docker compose -f gitlab/docker-compose.yaml logs -f gitlab` for
 "GitLab is up and running").
 
-## On pac-audit (`ssh nb`)
+## On `<host>` (`ssh <ssh-alias>`)
 
 ```bash
 sudo docker ps --filter name=gitlab        # gitlab/gitlab-ce Up, healthy eventually
@@ -19,7 +19,7 @@ systemctl is-enabled cloudflared docker    # both enabled
 ## From the internet (any device, no VPN)
 
 ```bash
-curl -sI https://git.<your-domain>         # 200/302 via Cloudflare, valid cert
+curl -sI https://git.<domain>         # 200/302 via Cloudflare, valid cert
 ```
 
 - Browser → sign in as `root` with the initial password → **change it**
@@ -28,14 +28,14 @@ curl -sI https://git.<your-domain>         # 200/302 via Cloudflare, valid cert
   `git clone https://git.<domain>/<group>/<repo>.git`
 - Push a commit — exercises git smart-HTTP through the tunnel end to end
 - Check **Admin → Monitoring → System info / Gitaly** for obvious errors;
-  RAM: `free -h` on pac-audit should stay >1 GB available (tuning should hold)
+  RAM: `free -h` on `<host>` should stay >1 GB available (tuning should hold)
 
 ## SSH clone (LAN / tailnet only — not via Cloudflare)
 
 ```bash
-# on pac-audit itself or any tailnet/LAN device:
-git clone ssh://git@127.0.0.1:2222/<group>/<repo>.git   # from pac-audit
-git clone ssh://git@pak-audit.<tailnet>.ts.net:2222/<group>/<repo>.git  # via tailnet
+# on <host> itself or any tailnet/LAN device:
+git clone ssh://git@127.0.0.1:2222/<group>/<repo>.git   # from <host>
+git clone ssh://git@<node>.<tailnet>.ts.net:2222/<group>/<repo>.git  # via tailnet
 ```
 
 GitLab's clone-URL UI should advertise `ssh://git@git.<domain>:2222/...` —
@@ -59,8 +59,8 @@ bodies aren't limited).
 
 ## Negative checks
 
-- `http://192.168.50.129:8081` from LAN must **fail** (loopback-only binding) —
-  wait, actually `127.0.0.1:8081` is loopback so LAN can't reach it at all. Good.
+- `http://<lan-ip>:8081` from LAN must **fail** — `:8081` is bound to
+  loopback only, so nothing off-host can reach it.
 - `https://git.<domain>` must fail for unauthenticated sign-up attempts —
   sign-up form shouldn't exist (`gitlab_signup_enabled=false`).
 - Any hostname other than `git.<domain>` on the tunnel → CF 404 page.
@@ -71,6 +71,6 @@ bodies aren't limited).
   `journalctl -u cloudflared -n 50`, `cloudflared tunnel info gitlab`.
 - Redirect loop http↔https in browser → proxy headers issue; check
   `trusted_proxies` covers the docker gateway IP (`docker inspect gitlab` →
-  network subnet) — see turn log for what was needed.
+  network subnet).
 - OOM / slowness → `free -h`, `docker stats`; swap should be active
   (`swapon --show`).

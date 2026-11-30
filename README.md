@@ -1,9 +1,10 @@
 # gitlab-expose
 
-Self-hosted **GitLab CE** on the home notebook `pac-audit` (Ubuntu,
-`pak-audit.local`, `192.168.50.129`), exposed to the internet through a
-**Cloudflare Tunnel** — because the ISP puts the connection behind **CGNAT**,
-so classic DDNS+port-forwarding (path A) is impossible on IPv4.
+Self-hosted **GitLab CE** on a home server, exposed to the internet
+through a **Cloudflare Tunnel** — because the ISP puts the connection
+behind **CGNAT**, so classic DDNS+port-forwarding (path A) is impossible
+on IPv4. Concrete host values (names, IPs, tailnet) live in the
+gitignored `instance.env` — see `instance.env.example`.
 
 Audience: personal + a few collaborators. A **Tailscale** fallback is
 documented in `docs/fallback-tailscale.md`. SIP test infra can share the
@@ -11,14 +12,15 @@ machine — see `docs/sip.md`.
 
 ## Why this path
 
-Measured on 2026-11-26 (re-verified from the 2026-11-15 session):
+Measured 2026-11-26 (first measured 2026-11-15):
 
-- Router WAN IP is `10.76.119.181` (private) — asked via NAT-PMP; the world
-  sees `5.228.118.105`. **CGNAT confirmed** → nothing forwarded on the ASUS
-  router can reach the internet. Path A is dead until/unless the ISP sells a
-  public IP (~$1–3/mo) — then `docs/domain-options.md` §ASUS covers it.
-- `pac-audit` has 7.1 GB RAM, 4 cores, 417 GB free — GitLab omnibus fits
-  with tuning + a swapfile the setup script creates.
+- The router's WAN address (asked via NAT-PMP) is private while the public
+  egress IP differs — **CGNAT confirmed** (both values in `instance.env`).
+  Nothing forwarded on the router can reach the internet. Path A is dead
+  until/unless the ISP sells a public IP (~$1–3/mo) — then the
+  router-DDNS section of `docs/domain-options.md` covers it.
+- GitLab omnibus fits a small home server — the setup script adds a 4 GB
+  swapfile, validated on an 8 GB-class machine.
 - Cloudflare Tunnel = outbound-only QUIC connection, works under any NAT,
   auto TLS, free. Costs: needs a domain on Cloudflare DNS (free domains
   documented in `docs/domain-options.md`), 100 MB/request upload cap on the
@@ -31,7 +33,7 @@ Measured on 2026-11-26 (re-verified from the 2026-11-15 session):
 
 ```
 internet ──https──> git.<domain>  (Cloudflare edge, free plan)
-                          │ QUIC/HTTP2 tunnel (outbound from pac-audit)
+                          │ QUIC/HTTP2 tunnel (outbound from <host>)
                     cloudflared (systemd)
                           │ http://localhost:8081
                     gitlab container nginx (plain HTTP)
@@ -48,18 +50,29 @@ Prereqs **you** must do first (can't be automated):
 1. **Domain** — register a free one per `docs/domain-options.md` (pp.ua via
    nic.ua is fastest; eu.org is the slower backup), add it to a free
    Cloudflare account, set the assigned nameservers at the registrar.
-2. Have `pac-audit` SSH access (`ssh nb`).
+2. Have SSH access to the host (`ssh <ssh-alias>` — alias in `instance.env`).
+3. `cp instance.env.example instance.env` and fill in your values — the
+   `<host>`/`<ssh-alias>`/`<node>`/`<tailnet>`/`<lan-*>`/`<router-ip>`
+   placeholders stand for what's in there. `<domain>` is the registered
+   domain; GitLab's hostname is `git.<domain>`, set as `GITLAB_DOMAIN` in
+   `gitlab/.env` below.
 
-Then on this Mac:
+Then from your workstation:
 
 ```bash
-scp -r ~/Documents/Code/gitlab-expose nb:
-ssh nb 'cd gitlab-expose && cp gitlab/.env.example gitlab/.env'
-# edit gitlab/.env on pac-audit: GITLAB_DOMAIN=git.<your-domain>
-ssh nb 'cd gitlab-expose && bash scripts/pac-audit-setup.sh'
+# from inside the clone (any subdirectory works) — uploads tracked files at
+# HEAD plus instance.env; host-side gitlab/.env is never touched by the
+# upload (it lives only on the host). Re-running overwrites in place;
+# wiping ~/gitlab-expose first removes gitlab/.env too — back it up.
+ssh <ssh-alias> 'mkdir -p gitlab-expose'
+git -C "$(git rev-parse --show-toplevel)" archive --format=tar HEAD | ssh <ssh-alias> 'tar -xf - -C gitlab-expose'
+scp "$(git rev-parse --show-toplevel)/instance.env" <ssh-alias>:gitlab-expose/instance.env
+ssh <ssh-alias> 'cd gitlab-expose && cp -n gitlab/.env.example gitlab/.env'
+# edit gitlab/.env on <host>: GITLAB_DOMAIN=git.<domain>
+ssh <ssh-alias> 'cd gitlab-expose && bash scripts/setup.sh'
 ```
 
-The script (asks for `audit`'s sudo password): installs Docker, creates a
+The script (asks for the sudo password): installs Docker, creates a
 4 GB swapfile, starts GitLab, installs cloudflared, walks the interactive
 tunnel steps (`cloudflared tunnel login` opens a browser — pick your domain's
 zone), installs the systemd service, disables suspend.
@@ -67,8 +80,8 @@ zone), installs the systemd service, disables suspend.
 GitLab's first boot takes 5–10 min. Then:
 
 ```bash
-ssh nb 'sudo docker exec gitlab cat /etc/gitlab/initial_root_password'
-# open https://git.<your-domain>, sign in as root, change the password
+ssh <ssh-alias> 'sudo docker exec gitlab cat /etc/gitlab/initial_root_password'
+# open https://git.<domain>, sign in as root, change the password
 ```
 
 Signup is disabled in config — create users via Admin → Users → New user.
@@ -80,11 +93,14 @@ Signup is disabled in config — create users via Admin → Users → New user.
   RAM tuning)
 - `gitlab/.env.example` → copy to `gitlab/.env`, set `GITLAB_DOMAIN` (must live
   next to the compose file — that's where compose reads it)
+- `instance.env.example` → copy to `instance.env` (gitignored): the concrete
+  values the `<host>`/`<ssh-alias>`/`<node>`/`<tailnet>`/`<lan-host>`/
+  `<lan-ip>`/`<router-ip>` placeholders stand for
 - `cloudflared/config.yml` — ingress template (filled by the setup script)
-- `scripts/pac-audit-setup.sh` — the whole machine-side setup
+- `scripts/setup.sh` — the whole machine-side setup
 - `docs/domain-options.md` — free domain routes (pp.ua, eu.org), why shared
-  DDNS can't work with Cloudflare, ASUS `asuscomm.com` middle option,
-  paid fallback
+  DDNS can't work with Cloudflare, router-bundled DDNS (ASUS example)
+  middle option, paid fallback
 - `docs/fallback-tailscale.md` — switch to Tailscale if CF fails
 - `docs/verify.md` — health checks
 - `docs/feeds.md` — GitLab Atom/iCal feeds, feed token, desktop notifications
@@ -100,7 +116,7 @@ Signup is disabled in config — create users via Admin → Users → New user.
 
 - **Git over SSH publicly won't work** through CF Tunnel (HTTP-only). Public
   collaborators clone/push over `https://git.<domain>/...`. SSH clone works
-  on the tailnet/LAN as `ssh://git@<host>:2222/...` — see verify.md.
+  on the tailnet/LAN as `ssh://git@<host>:2222/...` — see `docs/verify.md`.
 - **CF free plan: 100 MB per request body.** Clones/pulls are fine (large
   *responses* are unlimited). **Pushes >~100 MB get HTTP 413** — git
   smart-HTTP doesn't chunk. Workarounds: push incrementally (each POST only
@@ -118,14 +134,14 @@ Signup is disabled in config — create users via Admin → Users → New user.
 - Cloudflare ToS has historically restricted "disproportionate non-HTML"
   serving — GitLab is mostly HTML/API so the risk is low, but it's a
   ToS gray zone to be aware of.
-- **Russia reachability** — tested 2026-11-26 from a Moscow ISP: Cloudflare
+- **Russia reachability** — tested 2026-11-26 from a Russian ISP: Cloudflare
   edge works fine (TLS 1.3, HTTP/2, multi-MB transfers). RF filtering of
   Cloudflare has come and gone since 2024 and varies by ISP, so treat CF as
   *probably* fine for RF users today, not guaranteed. Where CF is blocked,
   Tailscale (`docs/fallback-tailscale.md`) is the reliable path.
 - GitLab omnibus first boot is slow; watch `docker compose logs -f gitlab`.
 - Laptop-as-server: suspend is masked and lid-close ignored — keep it on AC
-  and ideally Ethernet (it's on Wi-Fi now).
+  and prefer Ethernet to Wi-Fi.
 
 ## Backups
 
@@ -133,7 +149,7 @@ GitLab's only backup mechanism is `gitlab-backup create` inside the container �
 cron it once the instance holds real data:
 
 ```bash
-# on pac-audit, e.g. nightly at 04:00, artifacts land in /var/opt/gitlab/backups
+# on <host>, e.g. nightly at 04:00, artifacts land in /var/opt/gitlab/backups
 0 4 * * * root docker exec gitlab gitlab-backup create CRON=1
 ```
 

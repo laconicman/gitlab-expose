@@ -22,10 +22,10 @@ filtered. Differences vs the CF path:
    account or plain email works; the free Personal plan needs no card and
    covers a small team (~100 devices).
 2. **Name the tailnet** — first login asks for a tailnet name; you get
-   `<name>.ts.net` (e.g. `taila1b2c.ts.net`). Every node URL is
-   `<machine>.<name>.ts.net` — write it down. The suffix is auto-assigned
+   `<tailnet>.ts.net` (e.g. `taila1b2c.ts.net`). Every node URL is
+   `<node>.<tailnet>.ts.net` — write it down. The suffix is auto-assigned
    and unrelated to your login: account `you@gmail.com` can live on
-   `tail9d6051.ts.net` — node FQDNs always use the *tailnet* domain, never
+   `<tailnet>.ts.net` — node FQDNs always use the *tailnet* domain, never
    the account name.
 3. **Enable HTTPS certificates** — admin console → **DNS** → *HTTPS
    Certificates* → **Enable** (Let's Encrypt). Without this,
@@ -46,7 +46,7 @@ filtered. Differences vs the CF path:
 
 - **Invite them as users** (simplest): admin console → *Users* → *Invite
   users* → mates install the Tailscale client and log in; their devices
-  join your tailnet and reach `https://<node>.<name>.ts.net` directly.
+  join your tailnet and reach `https://<node>.<tailnet>.ts.net` directly.
 - **Share just the node** (more private): don't invite; on the machine's
   page in the admin console use *Share* — mates keep their own tailnets
   and must **accept the share** before it activates. Revocable individually.
@@ -59,7 +59,7 @@ Either way the mate-side setup is identical: install the client
 The container config already speaks plain HTTP on `127.0.0.1:8081` — exactly
 what `tailscale serve` wants as a backend.
 
-1. Install + join tailnet on pac-audit:
+1. Install + join tailnet on `<host>`:
 
    ```bash
    curl -fsSL https://tailscale.com/install.sh | sudo sh
@@ -127,8 +127,8 @@ Prereqs and limits:
 
 ## Day-to-day
 
-- Mate opens `https://<node>.<name>.ts.net` — valid cert, no warnings.
-- `git clone https://<node>.<name>.ts.net/group/repo.git` — clone URLs
+- Mate opens `https://<node>.<tailnet>.ts.net` — valid cert, no warnings.
+- `git clone https://<node>.<tailnet>.ts.net/group/repo.git` — clone URLs
   in the UI are already correct because `external_url` says ts.net.
 - `sudo tailscale serve status` / `sudo tailscale serve reset` — inspect or
   remove the exposure. `serve reset` and `funnel reset` clear the same
@@ -138,7 +138,7 @@ Prereqs and limits:
 - State-changing `tailscale` commands (`serve`, `cert`, `funnel`) need root,
   or run once `sudo tailscale set --operator=$USER` so the CLI works
   unprivileged.
-- If pac-audit is reinstalled or rejoins under a new node name, re-run
+- If `<host>` is reinstalled or rejoins under a new node name, re-run
   `tailscale serve` — it restores only tailnet-private access. If the node
   was publicly exposed, re-run `tailscale funnel --bg <port>` as well (it
   needs the `funnel` nodeAttr in tailnet policy) — don't funnel a

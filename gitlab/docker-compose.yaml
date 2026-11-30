@@ -51,7 +51,7 @@ services:
         gitlab_rails['gitlab_shell_ssh_port'] = 2222
         # (only reachable on LAN/tailnet — Cloudflare Tunnel cannot carry SSH for git)
 
-        ## --- RAM tuning for a ~7 GB host (docs.gitlab.com/omnibus/settings/memory_constrained_envs) --
+        ## --- RAM tuning for ≤8 GB hosts (docs.gitlab.com/omnibus/settings/memory_constrained_envs) --
         puma['worker_processes'] = 2        # =0 single-mode saves ~2GB but is alpha; keep 2
         puma['min_threads'] = 1
         puma['max_threads'] = 4
@@ -69,7 +69,7 @@ services:
         registry['enable'] = false          # container registry — see docs for enabling
         gitlab_pages['enable'] = false
         letsencrypt['enable'] = false       # TLS is upstream, not here
-        postgresql['shared_buffers'] = '512MB'   # default would be ~1.75GB on 7GB RAM
+        postgresql['shared_buffers'] = '512MB'   # default scales with RAM (~25%) — too fat for ≤8 GB
         gitlab_rails['env'] = { "GITLAB_LOG_LEVEL" => "warn" }
       GITLAB_PRODUCT_USAGE_DATA_ENABLED: "false"   # no telemetry
     ports:

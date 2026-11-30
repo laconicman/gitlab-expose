@@ -83,7 +83,8 @@ Signup is disabled in config — create users via Admin → Users → New user.
 - `gitlab/.env.example` → copy to `gitlab/.env`, set `GITLAB_DOMAIN` (must live
   next to the compose file — that's where compose reads it)
 - `instance.env.example` → copy to `instance.env` (gitignored): the concrete
-  values the `<host>`/`<node>`/`<tailnet>`/`<lan-*>` placeholders stand for
+  values the `<host>`/`<node>`/`<tailnet>`/`<lan-host>`/`<lan-ip>`/
+  `<router-ip>` placeholders stand for
 - `cloudflared/config.yml` — ingress template (filled by the setup script)
 - `scripts/setup.sh` — the whole machine-side setup
 - `docs/domain-options.md` — free domain routes (pp.ua, eu.org), why shared

@@ -103,6 +103,10 @@ Signup is disabled in config — create users via Admin → Users → New user.
   middle option, paid fallback
 - `docs/fallback-tailscale.md` — switch to Tailscale if CF fails
 - `docs/verify.md` — health checks
+- `docs/runner.md` — CI runner on the same host: rootless Podman + user
+  service, group scope, which URL jobs clone from, known network issues
+- `runner/` — `gitlab-runner.service` (systemd user unit) and
+  `config.toml.example` for it
 - `docs/feeds.md` — GitLab Atom/iCal feeds, feed token, desktop notifications
 - `docs/sip.md` — why a test SIP stack needs no tunnel over tailnet, and
   what public SIP still requires
@@ -129,8 +133,10 @@ Signup is disabled in config — create users via Admin → Users → New user.
   pushes have the same 100 MB cap.
 - **WebSockets work** through the tunnel (ActionCable/GraphQL subscriptions) —
   cloudflared proxies them natively; no config needed.
-- **CI runners** connect outbound to `https://git.<domain>/api/v4` — no
-  inbound hole needed; register them against the public hostname.
+- **CI needs a runner** — none is started by the compose file, so jobs stay
+  `pending` until one is registered. It connects outbound only (no inbound
+  hole) and normally uses the public hostname. Rootless setup on the same
+  host, URL choice and the Ubuntu 26.04 Podman network bug: `docs/runner.md`.
 - Cloudflare ToS has historically restricted "disproportionate non-HTML"
   serving — GitLab is mostly HTML/API so the risk is low, but it's a
   ToS gray zone to be aware of.

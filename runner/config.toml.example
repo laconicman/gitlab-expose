@@ -1,0 +1,16 @@
+# ~/gitlab-runner/config.toml — chmod 600: it holds the runner's token.
+# Keys: https://docs.gitlab.com/runner/configuration/advanced-configuration/
+
+concurrent = 1                        # one job at a time on a small host
+
+[[runners]]
+  name = "<host>-podman"
+  url = "https://<node>.<tailnet>.ts.net"    # or https://git.<domain>; see docs/runner.md "Which URL"
+  token = "glrt-..."                  # from runner creation; never commit
+  executor = "docker"
+  [runners.docker]
+    host = "unix:///run/user/<uid>/podman/podman.sock"   # literal uid: `id -u`
+    image = "docker.io/library/debian:12"                # default when a job names none
+    privileged = false
+    pull_policy = "if-not-present"
+    volumes = ["/cache"]

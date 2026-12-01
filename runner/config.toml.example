@@ -5,7 +5,7 @@ concurrent = 1                        # one job at a time on a small host
 
 [[runners]]
   name = "<host>-podman"
-  url = "https://<node>.<tailnet>.ts.net"    # or https://git.<domain>; see docs/runner.md "Which URL"
+  url = "https://git.<domain>"        # or https://<node>.<tailnet>.ts.net; see docs/runner.md "Which URL"
   token = "glrt-..."                  # from runner creation; never commit
   executor = "docker"
   [runners.docker]

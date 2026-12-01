@@ -8,6 +8,9 @@ CI does nothing until you add one. [GitLab Runner docs](https://docs.gitlab.com/
 
 This page sets one up on the GitLab host itself: an unprivileged user
 service that runs each job in a fresh container. Files: `runner/`.
+`<gitlab-url>` below is the host of GitLab's `external_url` (`git.<domain>`,
+or `<node>.<tailnet>.ts.net`); the other placeholders are those of
+`instance.env.example`.
 
 ## What gets installed
 
@@ -40,14 +43,22 @@ container engine  ──>  job container (image from the job's `image:`)
 
 ## Install (rootless Podman)
 
-Prerequisite: Podman itself. `scripts/setup.sh` installs Docker, not Podman,
-so on that baseline install it once (`sudo apt-get install -y podman`).
-Everything after that runs without root.
+Root is needed for the prerequisites only, once:
+
+- Podman itself — `scripts/setup.sh` installs Docker, not Podman:
+  `sudo apt-get install -y podman`.
+- Lingering for the runner's user, so its services start at boot and survive
+  logout: `sudo loginctl enable-linger <user>`.
+- Entries for that user in `/etc/subuid` and `/etc/subgid` (`adduser`
+  creates them; check with `grep <user> /etc/subuid`).
+
+Log in as that user over SSH, not `su`, so `systemctl --user` has a session.
+[GitLab's Podman prerequisites](https://docs.gitlab.com/runner/executors/docker/#use-podman-to-run-docker-commands).
 
 On `<host>`, as the unprivileged user that will own the runner:
 
 ```bash
-# 1. binary — pin a version whose major.minor matches the GitLab server, verify it
+# 1. binary (amd64 shown) — pin a version whose major.minor matches the GitLab server, verify it
 V=19.6.0
 B=https://gitlab-runner-downloads.s3.amazonaws.com/v$V
 mkdir -p ~/.local/bin ~/gitlab-runner
@@ -58,7 +69,7 @@ chmod 755 ~/.local/bin/gitlab-runner
 
 # 2. Podman's Docker-compatible socket for this user
 systemctl --user enable --now podman.socket   # /run/user/$(id -u)/podman/podman.sock
-loginctl show-user "$USER" -p Linger          # must be yes; else: sudo loginctl enable-linger $USER
+loginctl show-user "$USER" -p Linger          # must be yes (prerequisite above)
 ```
 
 Create the runner in GitLab — Group → Build → Runners → **Create group
@@ -83,22 +94,22 @@ systemctl --user enable --now gitlab-runner.service
 ~/.local/bin/gitlab-runner verify --config ~/gitlab-runner/config.toml   # "is valid"
 ```
 
-To use the Docker daemon instead, keep the unit a **user** unit (its `%h`
-paths resolve to `/root` in a system unit) and point both
-`Environment=DOCKER_HOST=` in the unit and `host =` in `config.toml` at
-`unix:///var/run/docker.sock`; the user must be in the `docker` group, which
-is root-equivalent — the trade-off from the table above.
+A runner on the Docker daemon instead is a different install (system
+package and service) with the trade-off from the table above; follow
+[Install GitLab Runner](https://docs.gitlab.com/runner/install/) for it. The
+files in `runner/` are written for the rootless case only.
 
 ## Which URL the runner uses
 
-`url` in `config.toml` is used twice: the runner polls its API, and — unless
-`clone_url` overrides it — job containers clone from it. So it must be
-reachable **from inside a job container**, not merely from the host.
+`url` in `config.toml` has three users: the runner polls its API, job
+containers upload and download artifacts through it, and — unless
+`clone_url` overrides that one use — job containers clone from it. So it
+must be reachable **from inside a job container**, not merely from the host.
 
 | Candidate | From a job container | Notes |
 |---|---|---|
 | Public name (`https://git.<domain>`, or `https://<node>.<tailnet>.ts.net` with Funnel) | Works wherever outbound HTTPS works | Same name GitLab puts into every link and clone URL (`external_url`); valid TLS. Cost: traffic leaves the host and comes back through the tunnel or relay, and the 100 MB request cap of the Cloudflare free plan applies to artifact uploads. **Default choice.** |
-| LAN address (`http://<lan-ip>:8081`) | Only if GitLab's HTTP port is published on the LAN, and then it depends on the container network — see below | The compose file here binds it to loopback (`127.0.0.1:8081:80`), so by default nothing listens on `<lan-ip>`; publishing it wider is a deliberate change. Plain HTTP; the API and git smart-HTTP answer there, but every link GitLab generates still uses `external_url`. Needs `clone_url = "http://<lan-ip>:8081"` as well, or clones still go to the public name. Worth it only when artifacts are large or the tunnel is slow. |
+| LAN address (`http://<lan-ip>:8081`) | Only if GitLab's HTTP port is published on the LAN, and then it depends on the container network — see below | The compose file here binds it to loopback (`127.0.0.1:8081:80`), so by default nothing listens on `<lan-ip>`; publishing it wider is a deliberate change. Plain HTTP; the API and git smart-HTTP answer there, but every link GitLab generates still uses `external_url`. Set `url` itself to it and clones, artifacts and polling all stay on the LAN; setting only `clone_url` moves clones and leaves artifacts on the public name. Worth it only when artifacts are large or the tunnel is slow. |
 | `http://127.0.0.1:8081` | Never: loopback inside a container is the container | — |
 
 [How `clone_url` works](https://docs.gitlab.com/runner/configuration/advanced-configuration/#how-clone_url-works).
@@ -109,13 +120,17 @@ on Podman's user-mode network helper:
 - **pasta** (Podman 5 default) copies the host's addresses into the
   rootless network namespace, so a connection to `<lan-ip>` ends inside that
   namespace instead of on the host: refused. Podman maps
-  `host.containers.internal` to a separate address for this reason.
+  `host.containers.internal` to a separate address (169.254.1.2) for this
+  reason, so the LAN-side candidate under pasta is
+  `http://host.containers.internal:8081`.
   [podman-run `--network`](https://docs.podman.io/en/latest/markdown/podman-run.1.html#network-mode-net)
 - **slirp4netns** puts the namespace behind its own NAT, and `<lan-ip>`
   reaches the host normally.
 
-Measured on Ubuntu 26.04 / Podman 5.7.0: refused under pasta, open under
-slirp4netns (bridge network, as jobs use).
+Measured on Ubuntu 26.04 / Podman 5.7.0 with GitLab's port published on all
+interfaces. pasta, per-container network: `<lan-ip>` refused,
+`host.containers.internal` open. slirp4netns, bridge network as jobs use:
+both open. pasta on a bridge network was not measured.
 
 Check before choosing, from a throwaway container on the bridge network
 jobs use (`podman` is the name of Podman's default bridge):
@@ -140,20 +155,21 @@ job is hit. Containers on the default per-container pasta network (the
 GitLab container itself, if it runs under rootless Podman) are not: each
 has its own pasta process that Podman never signals.
 [LP#2154379](https://bugs.launchpad.net/bugs/2154379),
-[LP#2174446](https://bugs.launchpad.net/bugs/2174446). Ubuntu 24.04 has no
-such profile.
+[LP#2174446](https://bugs.launchpad.net/bugs/2174446).
 
 Two ways out:
 
-- **With root** — add the missing rule to `/etc/apparmor.d/usr.bin.pasta`
-  and reload (`sudo apparmor_parser -r /etc/apparmor.d/usr.bin.pasta`):
+- **With root** — the durable fix. Add the missing rule to
+  `/etc/apparmor.d/usr.bin.pasta` and reload
+  (`sudo apparmor_parser -r /etc/apparmor.d/usr.bin.pasta`). The rule is the
+  one reported as working in LP#2154379; it was not applied here:
 
   ```
   signal (receive) set=(term) peer=podman,
   ```
 
-- **Without root** — make slirp4netns the rootless helper, in
-  `~/.config/containers/containers.conf`:
+- **Without root** — a temporary workaround for Podman 5.x only: make
+  slirp4netns the rootless helper, in `~/.config/containers/containers.conf`:
 
   ```toml
   [network]
@@ -164,8 +180,11 @@ Two ways out:
   started afterwards uses it, including a GitLab container at its next
   restart. To keep one on pasta regardless, name the network explicitly
   (`Network=pasta` in a quadlet, `--network pasta` on the command line).
-  slirp4netns is slower than pasta; remove the override once the profile
-  is fixed.
+  slirp4netns is slower than pasta, was deprecated in Podman 5 and is
+  listed for removal in Podman 6
+  ([design doc](https://github.com/containers/podman/blob/main/contrib/design-docs/podman6hld.md)),
+  where this setting makes container creation fail. **Remove the override
+  before upgrading to Podman 6**, or as soon as the profile is fixed.
 
 ## Verify
 
@@ -195,8 +214,9 @@ systemctl --user disable --now gitlab-runner.service      # stop for good
 ```
 
 Remove: delete the runner in GitLab (UI, or `DELETE /api/v4/runners/<id>`),
-then the `[[runners]]` block. `gitlab-runner unregister` does not delete
-runners created with an authentication token.
+then the `[[runners]]` block. For a runner created in the UI or by API,
+`gitlab-runner unregister` removes only its runner manager, not the runner
+([commands](https://docs.gitlab.com/runner/commands/#gitlab-runner-unregister)).
 
 Not covered here: `services:` containers, per-build networks
 (`FF_NETWORK_PER_BUILD`), a shared cache, more than one concurrent job.

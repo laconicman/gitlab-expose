@@ -38,7 +38,11 @@ container engine  ──>  job container (image from the job's `image:`)
 | Rootful Docker socket | Simple, but anyone who can start a job can become root on the host through the socket. Rootless Podman (or rootless Docker) bounds a job to an unprivileged user. [Security for self-managed runners](https://docs.gitlab.com/runner/security/) |
 | Kubernetes executor | Needs a cluster. |
 
-## Install (rootless Podman, no root needed)
+## Install (rootless Podman)
+
+Prerequisite: Podman itself. `scripts/setup.sh` installs Docker, not Podman,
+so on that baseline install it once (`sudo apt-get install -y podman`).
+Everything after that runs without root.
 
 On `<host>`, as the unprivileged user that will own the runner:
 
@@ -79,9 +83,11 @@ systemctl --user enable --now gitlab-runner.service
 ~/.local/bin/gitlab-runner verify --config ~/gitlab-runner/config.toml   # "is valid"
 ```
 
-On a Docker host the same files work with
-`host = "unix:///var/run/docker.sock"`, the unit as a system service, and
-the trade-off from the table above.
+To use the Docker daemon instead, keep the unit a **user** unit (its `%h`
+paths resolve to `/root` in a system unit) and point both
+`Environment=DOCKER_HOST=` in the unit and `host =` in `config.toml` at
+`unix:///var/run/docker.sock`; the user must be in the `docker` group, which
+is root-equivalent — the trade-off from the table above.
 
 ## Which URL the runner uses
 
@@ -92,7 +98,7 @@ reachable **from inside a job container**, not merely from the host.
 | Candidate | From a job container | Notes |
 |---|---|---|
 | Public name (`https://git.<domain>`, or `https://<node>.<tailnet>.ts.net` with Funnel) | Works wherever outbound HTTPS works | Same name GitLab puts into every link and clone URL (`external_url`); valid TLS. Cost: traffic leaves the host and comes back through the tunnel or relay, and the 100 MB request cap of the Cloudflare free plan applies to artifact uploads. **Default choice.** |
-| LAN address (`http://<lan-ip>:8081`) | Depends on the container network — see below | Plain HTTP; the API and git smart-HTTP answer there, but every link GitLab generates still uses `external_url`. Needs `clone_url = "http://<lan-ip>:8081"` as well, or clones still go to the public name. Worth it only when artifacts are large or the tunnel is slow. |
+| LAN address (`http://<lan-ip>:8081`) | Only if GitLab's HTTP port is published on the LAN, and then it depends on the container network — see below | The compose file here binds it to loopback (`127.0.0.1:8081:80`), so by default nothing listens on `<lan-ip>`; publishing it wider is a deliberate change. Plain HTTP; the API and git smart-HTTP answer there, but every link GitLab generates still uses `external_url`. Needs `clone_url = "http://<lan-ip>:8081"` as well, or clones still go to the public name. Worth it only when artifacts are large or the tunnel is slow. |
 | `http://127.0.0.1:8081` | Never: loopback inside a container is the container | — |
 
 [How `clone_url` works](https://docs.gitlab.com/runner/configuration/advanced-configuration/#how-clone_url-works).
@@ -111,10 +117,11 @@ on Podman's user-mode network helper:
 Measured on Ubuntu 26.04 / Podman 5.7.0: refused under pasta, open under
 slirp4netns (bridge network, as jobs use).
 
-Check before choosing, from a throwaway container:
+Check before choosing, from a throwaway container on the bridge network
+jobs use (`podman` is the name of Podman's default bridge):
 
 ```bash
-podman run --rm docker.io/library/debian:12 \
+podman run --rm --network podman docker.io/library/debian:12 \
   bash -c 'exec 3<>/dev/tcp/<lan-ip>/8081 && echo open || echo refused'
 ```
 

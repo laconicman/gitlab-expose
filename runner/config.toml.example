@@ -12,5 +12,8 @@ concurrent = 1                        # one job at a time on a small host
     host = "unix:///run/user/<uid>/podman/podman.sock"   # literal uid: `id -u`
     image = "docker.io/library/debian:12"                # default when a job names none
     privileged = false
+    # if-not-present: images built on the host and never pushed stay usable,
+    # but a moved tag (debian:12) is not re-pulled — pin by digest, or use
+    # ["always", "if-not-present"] to prefer the registry and fall back.
     pull_policy = "if-not-present"
     volumes = ["/cache"]

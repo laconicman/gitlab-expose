@@ -7,7 +7,8 @@ Image=docker.io/gitlab/gitlab-ce:19.6.2-ce.0
 ContainerName=gitlab
 # pinned: a per-user containers.conf default must not move GitLab off pasta
 Network=pasta
-PublishPort=8081:8081
+# loopback only, as in the compose file; drop the address to serve the LAN directly
+PublishPort=127.0.0.1:8081:8081
 PublishPort=2222:22
 Volume=gitlab_config:/etc/gitlab
 Volume=gitlab_logs:/var/log/gitlab

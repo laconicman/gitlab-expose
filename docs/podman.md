@@ -37,11 +37,12 @@ Costs, equally plainly:
   used on this route.
 - Rootless networking has its own quirks
   ([podman-run `--network`](https://docs.podman.io/en/latest/markdown/podman-run.1.html#network-mode-net)):
-  the published port listens on IPv4 and IPv6, but IPv6 connections are
-  not forwarded to the container — accepted, then reset (measured on a
-  dual-stack Ubuntu 26.04 host, passt 2026-01-20). A client that prefers
-  the host's AAAA record (e.g. an mDNS `.local` name) gets an empty reply:
-  use the IPv4 address or `curl -4`. The Ubuntu 26.04 AppArmor/pasta bug in
+  publishing without an address (`PublishPort=8081:8081`) listens on IPv4
+  and IPv6, but IPv6 connections are not forwarded to the container —
+  accepted, then reset (measured on a dual-stack Ubuntu 26.04 host, passt
+  2026-01-20); a client that prefers the host's AAAA record (e.g. an mDNS
+  `.local` name) gets an empty reply — use the IPv4 address or `curl -4`.
+  The Ubuntu 26.04 AppArmor/pasta bug in
   [docs/runner.md](runner.md#ubuntu-2604-jobs-fail-with-kill-network-process-permission-denied)
   applies — fix it there before running bridge networks.
 - Ports below 1024 cannot be published without extra sysctl in rootless —
@@ -140,14 +141,15 @@ sudo systemctl reload systemd-logind 2>/dev/null || sudo systemctl kill --kill-w
 
 Same choice as the compose route — cloudflared or Tailscale `serve`/`funnel`
 against the published HTTP port; see
-[docs/fallback-tailscale.md](fallback-tailscale.md). One difference:
-`PublishPort` binds all interfaces, so `:8081` answers plain HTTP on
-the LAN too (over IPv4 — see the IPv6 note above) — the compose file binds `127.0.0.1:8081` only. A live install
-uses Funnel (`tailscale funnel --bg 8081` → `http://127.0.0.1:8081`), with
-`external_url` set to the `https://<node>.<tailnet>.ts.net` name; to keep
-`:8081` loopback-only, publish `127.0.0.1:8081:8081` in the quadlet instead —
-the address is handed to pasta as-is, so whether it works depends on the
-installed passt, not on Podman (not tested here); verify with `ss -tln`.
+[docs/fallback-tailscale.md](fallback-tailscale.md). The example quadlet
+keeps the repo's loopback-only invariant: `PublishPort=127.0.0.1:8081:8081`
+shows as `127.0.0.1:8081` in `ss -tln` (measured); drop the address and
+`:8081` listens on all interfaces, answering plain HTTP on the LAN over
+IPv4 — which the compose file never does. `PublishPort=2222:22` stays
+unqualified — all interfaces, same as the compose file's git-over-SSH
+port. A live install uses Funnel (`tailscale funnel --bg 8081` →
+`http://127.0.0.1:8081`), with `external_url` set to the
+`https://<node>.<tailnet>.ts.net` name.
 
 ## Operate
 

@@ -16,6 +16,8 @@ Volume=/home/<user>/gitlab/gitlab.rb:/etc/gitlab/gitlab.rb:ro
 ShmSize=256m
 
 [Service]
+# first start pulls the image inside ExecStart; the default 90 s timeout would kill it
+TimeoutStartSec=900
 Restart=always
 
 [Install]

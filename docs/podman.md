@@ -37,8 +37,11 @@ Costs, equally plainly:
   used on this route.
 - Rootless networking has its own quirks
   ([podman-run `--network`](https://docs.podman.io/en/latest/markdown/podman-run.1.html#network-mode-net)):
-  pasta does not forward IPv6 into the container (publish IPv4), and the
-  Ubuntu 26.04 AppArmor/pasta bug in
+  `PublishPort=8081:8081` without an address binds the host's IPv4
+  addresses only — a client that prefers the host's AAAA record (e.g. an
+  mDNS `.local` name with global IPv6 addresses) gets no answer; use the
+  IPv4 address or `curl -4`, or add a second `PublishPort=[::]:8081:8081`
+  (not tested here). The Ubuntu 26.04 AppArmor/pasta bug in
   [docs/runner.md](runner.md#ubuntu-2604-jobs-fail-with-kill-network-process-permission-denied)
   applies — fix it there before running bridge networks.
 - Ports below 1024 cannot be published without extra sysctl in rootless —
@@ -66,13 +69,19 @@ $EDITOR ~/.config/containers/systemd/gitlab.container   # fix the Volume= path, 
 $EDITOR ~/gitlab/gitlab.rb                              # see below
 
 systemctl --user daemon-reload
-# dry-run the generator before starting anything:
+# dry-run the generator before starting anything (on some distros the
+# binary is /usr/libexec/podman/quadlet — same flags):
 /usr/lib/systemd/system-generators/podman-system-generator --user --dryrun
 systemctl --user start gitlab
 loginctl show-user "$USER" -p Linger   # must be yes
 podman ps                              # gitlab up; first boot ~5-10 min
 systemctl --user is-enabled gitlab     # "generated" — WantedBy=default.target + linger = starts at boot
 ```
+
+Two quadlet details: `TimeoutStartSec=900` covers the first start, which
+pulls the image inside `ExecStart` past systemd's default 90 s timeout;
+and `Network=pasta` pins only the network command — `pasta_options` from
+`containers.conf` still apply to the container.
 
 `gitlab.rb` is bind-mounted read-only at `/etc/gitlab/gitlab.rb`, outside
 the named volumes — it stays a plain file on the host: edit it, then
@@ -132,13 +141,13 @@ sudo systemctl reload systemd-logind 2>/dev/null || sudo systemctl kill --kill-w
 Same choice as the compose route — cloudflared or Tailscale `serve`/`funnel`
 against the published HTTP port; see
 [docs/fallback-tailscale.md](fallback-tailscale.md). One difference:
-`PublishPort` binds all interfaces, so `:8081` answers plain HTTP on the LAN
-too — the compose file binds `127.0.0.1:8081` only. A live install uses
-Funnel (`tailscale funnel --bg 8081` → `http://127.0.0.1:8081`), with
+`PublishPort` binds all IPv4 interfaces, so `:8081` answers plain HTTP on
+the LAN too — the compose file binds `127.0.0.1:8081` only. A live install
+uses Funnel (`tailscale funnel --bg 8081` → `http://127.0.0.1:8081`), with
 `external_url` set to the `https://<node>.<tailnet>.ts.net` name; to keep
-`:8081` loopback-only, publish `127.0.0.1:8081:8081` in the quadlet instead
-and verify with `ss -tln` — rootless port binding is Podman-version
-dependent.
+`:8081` loopback-only, publish `127.0.0.1:8081:8081` in the quadlet instead —
+the address is handed to pasta as-is, so whether it works depends on the
+installed passt, not on Podman (not tested here); verify with `ss -tln`.
 
 ## Operate
 

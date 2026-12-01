@@ -1,8 +1,10 @@
 # GitLab under rootless Podman (quadlet)
 
 The repo's main path is `scripts/setup.sh`: GitLab CE in Docker Compose
-behind cloudflared, all under sudo. A second route exists and is what a
-live install runs: **GitLab CE itself as a rootless Podman container**,
+behind cloudflared, all under sudo — that Docker route is documented in
+the [README](../README.md) Deploy section and [docs/verify.md](verify.md).
+A second route exists and is what a live install runs: **GitLab CE itself
+as a rootless Podman container**,
 supervised by a systemd *user* unit that Podman generates from a
 [quadlet](https://docs.podman.io/en/latest/markdown/podman-systemd.unit.5.html)
 — `~/.config/containers/systemd/gitlab.container`. This page documents that
@@ -86,6 +88,7 @@ and `Network=pasta` pins only the network command — `pasta_options` from
 
 `gitlab.rb` is bind-mounted read-only at `/etc/gitlab/gitlab.rb`, outside
 the named volumes — it stays a plain file on the host: edit it, then
+`podman exec gitlab gitlab-ctl reconfigure` (faster) or
 `systemctl --user restart gitlab`. The initial root password is
 `podman exec gitlab cat /etc/gitlab/initial_root_password`.
 
@@ -112,11 +115,16 @@ Two points differ from the compose route's `GITLAB_OMNIBUS_CONFIG` block:
   # + the same RAM tuning as the compose block
   ```
 
-- **`trusted_proxies` must not contain `'::1'`** — that entry crashed Rails
-  init with `IPAddr::AddressFamilyError` on a real install. A working
-  `gitlab.rb` omits `gitlab_rails['trusted_proxies']` (and the compose
-  block's `nginx['proxy_set_headers']`/`real_ip_*` lines) entirely; if you
-  do set it, leave `'::1'` out.
+- **Proxy lines.** A working install behind Tailscale Funnel runs with
+  `external_url` https and `listen_https = false` and *without* the
+  compose block's `nginx['proxy_set_headers']`/`real_ip_*` lines —
+  sign-in and git over HTTPS work, no redirect loop (measured). The
+  price: GitLab logs the proxy's address, not the visitor's. To recover
+  client IPs, carry the compose block's `real_ip_*` and
+  `proxy_set_headers` lines over — that combination is untested on this
+  route. Either way `'::1'` must stay out of
+  `gitlab_rails['trusted_proxies']`: it crashed Rails init with
+  `IPAddr::AddressFamilyError` on a real install.
 
 ## Keep the host awake
 
@@ -150,6 +158,27 @@ unqualified — all interfaces, same as the compose file's git-over-SSH
 port. A live install uses Funnel (`tailscale funnel --bg 8081` →
 `http://127.0.0.1:8081`), with `external_url` set to the
 `https://<node>.<tailnet>.ts.net` name.
+
+## Commands that differ from the Docker route
+
+Every `sudo docker …`/`docker compose …` in README.md and docs/verify.md
+has a rootless equivalent, run as the owning user — no sudo, no `docker`
+group:
+
+| Docker route | Podman route |
+|---|---|
+| `sudo docker ps --filter name=gitlab` | `podman ps` |
+| `sudo docker exec gitlab gitlab-ctl status` | `podman exec gitlab gitlab-ctl status` |
+| `sudo docker exec gitlab cat /etc/gitlab/initial_root_password` | `podman exec gitlab cat /etc/gitlab/initial_root_password` |
+| `sudo docker compose -f gitlab/docker-compose.yaml logs -f gitlab` (first boot) | `podman logs -f gitlab` or `journalctl --user -u gitlab.service -f` |
+| `docker stats` | `podman stats gitlab` |
+
+Backups differ too: the README's root cron line cannot see a user's
+rootless containers — put `podman exec gitlab gitlab-backup create CRON=1`
+in the owning user's crontab instead; lingering keeps the user manager
+and the container up. And verify.md's bridge-subnet check
+(`docker inspect gitlab` → which subnet `trusted_proxies` must cover)
+has no counterpart — pasta has no bridge network.
 
 ## Operate
 

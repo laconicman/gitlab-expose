@@ -161,7 +161,8 @@ Signup is disabled in config — create users via Admin → Users → New user.
 ## Backups
 
 GitLab's only backup mechanism is `gitlab-backup create` inside the container —
-cron it once the instance holds real data:
+cron it once the instance holds real data (on the rootless Podman route the
+cron line differs — `docs/podman.md`):
 
 ```bash
 # on <host>, e.g. nightly at 04:00, artifacts land in /var/opt/gitlab/backups

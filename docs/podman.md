@@ -37,11 +37,11 @@ Costs, equally plainly:
   used on this route.
 - Rootless networking has its own quirks
   ([podman-run `--network`](https://docs.podman.io/en/latest/markdown/podman-run.1.html#network-mode-net)):
-  `PublishPort=8081:8081` without an address binds the host's IPv4
-  addresses only — a client that prefers the host's AAAA record (e.g. an
-  mDNS `.local` name with global IPv6 addresses) gets no answer; use the
-  IPv4 address or `curl -4`, or add a second `PublishPort=[::]:8081:8081`
-  (not tested here). The Ubuntu 26.04 AppArmor/pasta bug in
+  the published port listens on IPv4 and IPv6, but IPv6 connections are
+  not forwarded to the container — accepted, then reset (measured on a
+  dual-stack Ubuntu 26.04 host, passt 2026-01-20). A client that prefers
+  the host's AAAA record (e.g. an mDNS `.local` name) gets an empty reply:
+  use the IPv4 address or `curl -4`. The Ubuntu 26.04 AppArmor/pasta bug in
   [docs/runner.md](runner.md#ubuntu-2604-jobs-fail-with-kill-network-process-permission-denied)
   applies — fix it there before running bridge networks.
 - Ports below 1024 cannot be published without extra sysctl in rootless —
@@ -141,7 +141,7 @@ sudo systemctl reload systemd-logind 2>/dev/null || sudo systemctl kill --kill-w
 Same choice as the compose route — cloudflared or Tailscale `serve`/`funnel`
 against the published HTTP port; see
 [docs/fallback-tailscale.md](fallback-tailscale.md). One difference:
-`PublishPort` binds all IPv4 interfaces, so `:8081` answers plain HTTP on
+`PublishPort` binds all interfaces, so `:8081` answers plain HTTP on
 the LAN too — the compose file binds `127.0.0.1:8081` only. A live install
 uses Funnel (`tailscale funnel --bg 8081` → `http://127.0.0.1:8081`), with
 `external_url` set to the `https://<node>.<tailnet>.ts.net` name; to keep

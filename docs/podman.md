@@ -111,15 +111,18 @@ Two points differ from the compose route's `GITLAB_OMNIBUS_CONFIG` block:
 ## Keep the host awake
 
 `scripts/setup.sh` is not run on this route, so its last step — keep the
-host awake — is manual (same drop-in the script writes; `reload`, not
-`restart`, because restarting systemd-logind can kill graphical sessions):
+host awake — is manual (same drop-in the script writes). Apply it with
+`reload` where systemd supports it — confirmed on Ubuntu 26.04 — or SIGHUP
+on older systemd, which has no `ExecReload` for logind but rereads its
+configuration on the signal; never `restart` systemd-logind, that can kill
+graphical sessions:
 
 ```bash
 sudo mkdir -p /etc/systemd/logind.conf.d
 printf '[Login]\nHandleLidSwitch=ignore\nHandleLidSwitchExternalPower=ignore\nIdleAction=ignore\n' \
     | sudo tee /etc/systemd/logind.conf.d/server.conf
 sudo systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target
-sudo systemctl reload systemd-logind
+sudo systemctl reload systemd-logind 2>/dev/null || sudo systemctl kill --kill-who=main --signal=HUP systemd-logind
 # verify: busctl get-property org.freedesktop.login1 /org/freedesktop/login1 \
 #   org.freedesktop.login1.Manager HandleLidSwitch   →  s "ignore"
 ```

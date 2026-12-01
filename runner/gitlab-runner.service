@@ -1,0 +1,22 @@
+# systemd USER unit: GitLab Runner as an unprivileged user, jobs in rootless
+# Podman through its Docker-compatible socket. See docs/runner.md.
+#
+#   install:  ~/.config/systemd/user/gitlab-runner.service
+#   enable:   systemctl --user enable --now podman.socket gitlab-runner.service
+#   survive logout/reboot: loginctl enable-linger <user>
+
+[Unit]
+Description=GitLab Runner (rootless, Podman socket)
+After=podman.socket
+Wants=podman.socket
+
+[Service]
+# %t = $XDG_RUNTIME_DIR (/run/user/<uid>), %h = home.
+# `host` in config.toml takes precedence; DOCKER_HOST is only its fallback.
+Environment=DOCKER_HOST=unix://%t/podman/podman.sock
+ExecStart=%h/.local/bin/gitlab-runner run --config %h/gitlab-runner/config.toml --working-directory %h/gitlab-runner
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

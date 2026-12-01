@@ -75,7 +75,10 @@ ssh <ssh-alias> 'cd gitlab-expose && bash scripts/setup.sh'
 The script (asks for the sudo password): installs Docker, creates a
 4 GB swapfile, starts GitLab, installs cloudflared, walks the interactive
 tunnel steps (`cloudflared tunnel login` opens a browser — pick your domain's
-zone), installs the systemd service, disables suspend.
+zone), installs the systemd service, disables suspend. A second route exists
+— GitLab CE as a rootless Podman container, no sudo needed after the
+one-time install — in `docs/podman.md`; prefer it when the host is
+administered without a sudo password or already runs Podman for CI.
 
 GitLab's first boot takes 5–10 min. Then:
 
@@ -93,6 +96,8 @@ Signup is disabled in config — create users via Admin → Users → New user.
   RAM tuning)
 - `gitlab/.env.example` → copy to `gitlab/.env`, set `GITLAB_DOMAIN` (must live
   next to the compose file — that's where compose reads it)
+- `gitlab/gitlab.container.example` — quadlet for the rootless-Podman route
+  (`docs/podman.md`)
 - `instance.env.example` → copy to `instance.env` (gitignored): the concrete
   values the `<host>`/`<ssh-alias>`/`<node>`/`<tailnet>`/`<lan-host>`/
   `<lan-ip>`/`<router-ip>` placeholders stand for
@@ -102,6 +107,8 @@ Signup is disabled in config — create users via Admin → Users → New user.
   DDNS can't work with Cloudflare, router-bundled DDNS (ASUS example)
   middle option, paid fallback
 - `docs/fallback-tailscale.md` — switch to Tailscale if CF fails
+- `docs/podman.md` — alternative deploy: GitLab CE as a rootless Podman
+  container (quadlet + systemd user unit) instead of Compose
 - `docs/verify.md` — health checks
 - `docs/runner.md` — CI runner on the same host: rootless Podman + user
   service, group scope, which URL jobs clone from, known network issues

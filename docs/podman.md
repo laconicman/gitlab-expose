@@ -1,0 +1,147 @@
+# GitLab under rootless Podman (quadlet)
+
+The repo's main path is `scripts/setup.sh`: GitLab CE in Docker Compose
+behind cloudflared, all under sudo. A second route exists and is what a
+live install runs: **GitLab CE itself as a rootless Podman container**,
+supervised by a systemd *user* unit that Podman generates from a
+[quadlet](https://docs.podman.io/en/latest/markdown/podman-systemd.unit.5.html)
+— `~/.config/containers/systemd/gitlab.container`. This page documents that
+route; `scripts/setup.sh` and `gitlab/docker-compose.yaml` do not apply to
+it. Placeholders are those of `instance.env.example`.
+
+## Docker route vs Podman route
+
+| | Compose (main) | Podman quadlet |
+|---|---|---|
+| Engine | rootful Docker, `docker` group | rootless Podman, own user only |
+| GitLab config | `GITLAB_OMNIBUS_CONFIG` env in compose | `gitlab.rb` bind-mounted read-only |
+| Supervision | `docker compose up -d`, restart policy | systemd user unit per container, no compose plugin |
+| Setup | `scripts/setup.sh` (sudo throughout) | manual, per this page |
+
+Prefer Podman when:
+
+- **No root daemon, no `docker` group** — a container escape or a CI job
+  lands in an unprivileged user, not root.
+- **Day-2 changes without sudo** — after the one-time package install,
+  everything (unit, config, start/stop, image upgrades) is an ordinary user
+  operation. Matters when the host is administered remotely or by automation
+  that has no sudo password.
+- **One runtime on the host** — the same engine then serves the CI runner
+  ([docs/runner.md](runner.md)); no second container stack.
+- **systemd supervises directly** — the quadlet generates a real unit;
+  [podman-systemd.unit(5)](https://docs.podman.io/en/latest/markdown/podman-systemd.unit.5.html).
+
+Costs, equally plainly:
+
+- Every step is manual — `scripts/setup.sh` and the compose file are not
+  used on this route.
+- Rootless networking has its own quirks
+  ([podman-run `--network`](https://docs.podman.io/en/latest/markdown/podman-run.1.html#network-mode-net)):
+  pasta does not forward IPv6 into the container (publish IPv4), and the
+  Ubuntu 26.04 AppArmor/pasta bug in
+  [docs/runner.md](runner.md#ubuntu-2604-jobs-fail-with-kill-network-process-permission-denied)
+  applies — fix it there before running bridge networks.
+- Ports below 1024 cannot be published without extra sysctl in rootless —
+  hence 8081 (HTTP) and 2222 (SSH) instead of 80/22.
+
+## Install
+
+Root is needed for the prerequisites only, once — same list as the runner:
+
+- Podman itself: `sudo apt-get install -y podman`.
+- Lingering for the user that owns the container, so the user manager (and
+  the container) starts at boot and survives logout:
+  `sudo loginctl enable-linger <user>` —
+  [loginctl(1)](https://www.freedesktop.org/software/systemd/man/latest/loginctl.html).
+- Entries for that user in `/etc/subuid` and `/etc/subgid` (`adduser`
+  creates them; check with `grep <user> /etc/subuid`).
+
+Then as `<user>` over SSH (`ssh <ssh-alias>`), so `systemctl --user` has a
+session:
+
+```bash
+mkdir -p ~/.config/containers/systemd ~/gitlab
+cp gitlab/gitlab.container.example ~/.config/containers/systemd/gitlab.container
+$EDITOR ~/.config/containers/systemd/gitlab.container   # fix the Volume= path, image tag
+$EDITOR ~/gitlab/gitlab.rb                              # see below
+
+systemctl --user daemon-reload
+# dry-run the generator before starting anything:
+/usr/lib/systemd/system-generators/podman-system-generator --user --dryrun
+systemctl --user start gitlab
+loginctl show-user "$USER" -p Linger   # must be yes
+podman ps                              # gitlab up; first boot ~5-10 min
+systemctl --user is-enabled gitlab     # "generated" — WantedBy=default.target + linger = starts at boot
+```
+
+`gitlab.rb` is bind-mounted read-only at `/etc/gitlab/gitlab.rb`, outside
+the named volumes — it stays a plain file on the host: edit it, then
+`systemctl --user restart gitlab`. The initial root password is
+`podman exec gitlab cat /etc/gitlab/initial_root_password`.
+
+## gitlab.rb
+
+Two points differ from the compose route's `GITLAB_OMNIBUS_CONFIG` block:
+
+- **nginx port.** Omnibus derives nginx's listen port (and TLS) from
+  `external_url` unless told otherwise — 443/https for a bare `https://`
+  name, the explicit `:port` otherwise. Whatever the container listens on
+  must equal the container side of `PublishPort`, here 8081 — so set
+  `gitlab_rails['nginx']['listen_port'] = 8081` and
+  `gitlab_rails['nginx']['listen_https'] = false` when TLS ends upstream
+  (Funnel/serve/cloudflared). Do not publish `8081:80` as the compose file
+  does — nothing listens on 80 in the container. A working file — the
+  compose block's settings minus the proxy-header lines, port adjusted:
+
+  ```ruby
+  external_url 'https://<node>.<tailnet>.ts.net'   # the Funnel name, or https://git.<domain>
+  gitlab_rails['nginx']['listen_port'] = 8081
+  gitlab_rails['nginx']['listen_https'] = false
+  gitlab_rails['gitlab_shell_ssh_port'] = 2222
+  gitlab_rails['gitlab_signup_enabled'] = false
+  # + the same RAM tuning as the compose block
+  ```
+
+- **`trusted_proxies` must not contain `'::1'`** — that entry crashed Rails
+  init with `IPAddr::AddressFamilyError` on a real install. A working
+  `gitlab.rb` omits `gitlab_rails['trusted_proxies']` (and the compose
+  block's `nginx['proxy_set_headers']`/`real_ip_*` lines) entirely; if you
+  do set it, leave `'::1'` out.
+
+## Keep the host awake
+
+`scripts/setup.sh` is not run on this route, so its last step — keep the
+host awake — is manual (same drop-in the script writes; `reload`, not
+`restart`, because restarting systemd-logind can kill graphical sessions):
+
+```bash
+sudo mkdir -p /etc/systemd/logind.conf.d
+printf '[Login]\nHandleLidSwitch=ignore\nHandleLidSwitchExternalPower=ignore\nIdleAction=ignore\n' \
+    | sudo tee /etc/systemd/logind.conf.d/server.conf
+sudo systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target
+sudo systemctl reload systemd-logind
+# verify: busctl get-property org.freedesktop.login1 /org/freedesktop/login1 \
+#   org.freedesktop.login1.Manager HandleLidSwitch   →  s "ignore"
+```
+
+## Exposure
+
+Same choice as the compose route — cloudflared or Tailscale `serve`/`funnel`
+against the published HTTP port; see
+[docs/fallback-tailscale.md](fallback-tailscale.md). One difference:
+`PublishPort` binds all interfaces, so `:8081` answers plain HTTP on the LAN
+too — the compose file binds `127.0.0.1:8081` only. A live install uses
+Funnel (`tailscale funnel --bg 8081` → `http://127.0.0.1:8081`), with
+`external_url` set to the `https://<node>.<tailnet>.ts.net` name; to keep
+`:8081` loopback-only, publish `127.0.0.1:8081:8081` in the quadlet instead
+and verify with `ss -tln` — rootless port binding is Podman-version
+dependent.
+
+## Operate
+
+```bash
+systemctl --user status gitlab
+journalctl --user -u gitlab.service -f     # or: podman logs -f gitlab
+systemctl --user restart gitlab            # after gitlab.rb edits or an image bump
+podman pull docker.io/gitlab/gitlab-ce:<new-tag> && systemctl --user restart gitlab
+```

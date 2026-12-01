@@ -88,8 +88,11 @@ and `Network=pasta` pins only the network command — `pasta_options` from
 
 `gitlab.rb` is bind-mounted read-only at `/etc/gitlab/gitlab.rb`, outside
 the named volumes — it stays a plain file on the host: edit it, then
-`podman exec gitlab gitlab-ctl reconfigure` (faster) or
-`systemctl --user restart gitlab`. The initial root password is
+`systemctl --user restart gitlab` (the image reconfigures on start). A
+single-file bind mount follows the inode, so after an editor that saves by
+replacing the file the running container still sees the old content —
+`gitlab-ctl reconfigure` inside it would silently apply the old file. The
+initial root password is
 `podman exec gitlab cat /etc/gitlab/initial_root_password`.
 
 ## gitlab.rb
@@ -151,7 +154,8 @@ Same choice as the compose route — cloudflared or Tailscale `serve`/`funnel`
 against the published HTTP port; see
 [docs/fallback-tailscale.md](fallback-tailscale.md). The example quadlet
 keeps the repo's loopback-only invariant: `PublishPort=127.0.0.1:8081:8081`
-shows as `127.0.0.1:8081` in `ss -tln` (measured); drop the address and
+shows as `127.0.0.1:8081` in `ss -tln`, a request to `127.0.0.1` reaches
+the container and one to the LAN address is refused (measured); drop the address and
 `:8081` listens on all interfaces, answering plain HTTP on the LAN over
 IPv4 — which the compose file never does. `PublishPort=2222:22` stays
 unqualified — all interfaces, same as the compose file's git-over-SSH
@@ -169,14 +173,18 @@ group:
 |---|---|
 | `sudo docker ps --filter name=gitlab` | `podman ps` |
 | `sudo docker exec gitlab gitlab-ctl status` | `podman exec gitlab gitlab-ctl status` |
-| `sudo docker exec gitlab cat /etc/gitlab/initial_root_password` | `podman exec gitlab cat /etc/gitlab/initial_root_password` |
+| `sudo docker exec gitlab cat /etc/gitlab/initial_root_password` (verify.md: `sudo cat /etc/gitlab/initial_root_password`) | `podman exec gitlab cat /etc/gitlab/initial_root_password` |
 | `sudo docker compose -f gitlab/docker-compose.yaml logs -f gitlab` (first boot) | `podman logs -f gitlab` or `journalctl --user -u gitlab.service -f` |
 | `docker stats` | `podman stats gitlab` |
 
 Backups differ too: the README's root cron line cannot see a user's
 rootless containers — put `podman exec gitlab gitlab-backup create CRON=1`
 in the owning user's crontab instead; lingering keeps the user manager
-and the container up. And verify.md's bridge-subnet check
+and the container up. As on the Docker route, the backup leaves out
+`/etc/gitlab/gitlab-secrets.json` (and `gitlab.rb`); without the secrets
+file a restore cannot decrypt stored tokens and CI variables — copy it
+separately: `podman exec gitlab cat /etc/gitlab/gitlab-secrets.json`.
+And verify.md's bridge-subnet check
 (`docker inspect gitlab` → which subnet `trusted_proxies` must cover)
 has no counterpart — pasta has no bridge network.
 

@@ -2,7 +2,9 @@
 
 After `scripts/setup.sh` + GitLab first boot (~5–10 min, watch
 `sudo docker compose -f gitlab/docker-compose.yaml logs -f gitlab` for
-"GitLab is up and running").
+"GitLab is up and running"). On the rootless Podman route the `docker`/
+`docker compose` commands below have podman equivalents — see
+[podman.md](podman.md#commands-that-differ-from-the-docker-route).
 
 ## On `<host>` (`ssh <ssh-alias>`)
 

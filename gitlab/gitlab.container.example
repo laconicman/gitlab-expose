@@ -1,0 +1,25 @@
+# GitLab CE as a rootless Podman container — see docs/podman.md.
+# Install as ~/.config/containers/systemd/gitlab.container (the systemd user
+# unit is generated from it), then: systemctl --user daemon-reload && start.
+
+[Container]
+Image=docker.io/gitlab/gitlab-ce:19.6.2-ce.0
+ContainerName=gitlab
+# pinned: a per-user containers.conf default must not move GitLab off pasta
+Network=pasta
+# loopback only, as in the compose file; drop the address to serve the LAN directly
+PublishPort=127.0.0.1:8081:8081
+PublishPort=2222:22
+Volume=gitlab_config:/etc/gitlab
+Volume=gitlab_logs:/var/log/gitlab
+Volume=gitlab_data:/var/opt/gitlab
+Volume=/home/<user>/gitlab/gitlab.rb:/etc/gitlab/gitlab.rb:ro
+ShmSize=256m
+
+[Service]
+# first start pulls the image inside ExecStart; the default 90 s timeout would kill it
+TimeoutStartSec=900
+Restart=always
+
+[Install]
+WantedBy=default.target

@@ -159,16 +159,20 @@ has its own pasta process that Podman never signals.
 
 Two ways out:
 
-- **With root** — the durable fix. Add the missing rule to
-  `/etc/apparmor.d/usr.bin.pasta` and reload
-  (`sudo apparmor_parser -r /etc/apparmor.d/usr.bin.pasta`). The rule is the
-  one reported as working in LP#2154379; it was not applied here:
+- **With root** — the fix, confirmed on Ubuntu 26.04 / Podman 5.7.0: add
+  the missing rule to `/etc/apparmor.d/usr.bin.pasta` and reload
+  (`sudo apparmor_parser -r /etc/apparmor.d/usr.bin.pasta`). The rule was
+  first reported as working in LP#2154379; applied on a real install, with
+  any slirp4netns override removed, `podman info` reports pasta as the
+  rootless network command, bridge-network containers start and tear down
+  cleanly with no AppArmor denials, and CI jobs run:
 
   ```
   signal (receive) set=(term) peer=podman,
   ```
 
-- **Without root** — a temporary workaround for Podman 5.x only: make
+- **Without root** — a fallback for Podman 5.x only, for hosts where the
+  AppArmor fix above is not possible: make
   slirp4netns the rootless helper, in `~/.config/containers/containers.conf`:
 
   ```toml
@@ -184,7 +188,8 @@ Two ways out:
   listed for removal in Podman 6
   ([design doc](https://github.com/containers/podman/blob/main/contrib/design-docs/podman6hld.md)),
   where this setting makes container creation fail. **Remove the override
-  before upgrading to Podman 6**, or as soon as the profile is fixed.
+  once the AppArmor rule above is in place**, and before upgrading to
+  Podman 6 in any case.
 
 ## Verify
 

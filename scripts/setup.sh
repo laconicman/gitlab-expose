@@ -101,7 +101,11 @@ sudo mkdir -p /etc/systemd/logind.conf.d
 printf '[Login]\nHandleLidSwitch=ignore\nHandleLidSwitchExternalPower=ignore\nIdleAction=ignore\n' \
     | sudo tee /etc/systemd/logind.conf.d/server.conf >/dev/null
 sudo systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target >/dev/null
-echo "     suspend masked; lid rule applies after next reboot"
+# reload where the unit supports it (Ubuntu 26.04); older systemd has no
+# logind reload but rereads its config on SIGHUP — never restart, that can
+# kill graphical sessions
+sudo systemctl reload systemd-logind 2>/dev/null || sudo systemctl kill --kill-who=main --signal=HUP systemd-logind
+echo "     suspend masked; lid-close/idle rules active without reboot"
 
 cat <<DONE
 

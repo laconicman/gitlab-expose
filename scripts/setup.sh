@@ -101,7 +101,9 @@ sudo mkdir -p /etc/systemd/logind.conf.d
 printf '[Login]\nHandleLidSwitch=ignore\nHandleLidSwitchExternalPower=ignore\nIdleAction=ignore\n' \
     | sudo tee /etc/systemd/logind.conf.d/server.conf >/dev/null
 sudo systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target >/dev/null
-echo "     suspend masked; lid rule applies after next reboot"
+# reload, not restart: restarting systemd-logind can kill graphical sessions
+sudo systemctl reload systemd-logind
+echo "     suspend masked; lid-close/idle rules active without reboot"
 
 cat <<DONE
 

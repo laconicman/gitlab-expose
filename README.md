@@ -154,7 +154,9 @@ Signup is disabled in config — create users via Admin → Users → New user.
   Tailscale (`docs/fallback-tailscale.md`) is the reliable path.
 - GitLab omnibus first boot is slow; watch `docker compose logs -f gitlab`.
 - Laptop-as-server: suspend is masked and lid-close ignored — keep it on AC
-  and prefer Ethernet to Wi-Fi.
+  and prefer Ethernet to Wi-Fi. Verify the lid rule took:
+  `busctl get-property org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager HandleLidSwitch`
+  → `s "ignore"`.
 
 ## Backups
 

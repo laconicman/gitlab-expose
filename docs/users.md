@@ -167,7 +167,8 @@ api -X POST "$GL/service_accounts" -d name="<Name>" -d username=<name>-bot
   no password: it cannot sign in *(source: policy prevents `log_in`)* and
   acts only through tokens, made as in the section above.
 - [External](https://docs.gitlab.com/administration/external_users/)
-  means it sees only public content and what it is added to *(docs)*, so add it explicitly, with the lowest role that does the job.
+  means it sees only public content and what it is added to *(docs)*,
+  so add it explicitly, with the lowest role that does the job.
 
 ## Suspend or remove
 

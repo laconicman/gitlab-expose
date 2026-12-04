@@ -19,15 +19,28 @@ into a command or a file. On macOS:
 ```bash
 GL=https://<node>.<tailnet>.ts.net/api/v4     # or https://git.<domain>/api/v4
 TOKEN=$(security find-generic-password -s <instance>-gitlab-<admin> -w)
-api() { curl -sS -H "PRIVATE-TOKEN: $TOKEN" "$@"; }
+api() { curl -sS --fail-with-body \
+  -K <(printf 'header = "PRIVATE-TOKEN: %s"\n' "$TOKEN") "$@"; }
 ```
 
-Use an HTTPS address. The token is sent with every call, and over plain
-HTTP on a LAN anyone on the path can read it.
+- Use an HTTPS address. The token is sent with every call, and over plain
+  HTTP on a LAN anyone on the path can read it.
+- The token and the passwords below reach curl through `<(printf …)`, a
+  shell builtin, so they never appear in a process's arguments, where
+  other local processes could read them. Works in bash and zsh.
+- A rejected call prints curl's error and GitLab's `message`, and `api`
+  exits non-zero. The examples keep `message` in their `jq` filter for
+  that reason: an `id` of `null` means nothing was created.
 
 Where an operation needs GitLab's Rails runner, `<exec>` below stands for
 `podman exec` on the Podman route and `sudo docker exec` on the Docker
 route. The runner takes about a minute to start.
+
+On the Docker route `sudo` may have to ask for its password, which it
+cannot do when the command arrives over `ssh` with something else on
+standard input. Log in first (`ssh <ssh-alias>`) and run the part after
+the alias on the host: `sudo` prompts on the terminal and the runner still
+reads standard input *(reasoned; only the Podman form was run)*.
 
 ## Create a user
 
@@ -36,7 +49,8 @@ PASS=$(LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 24)
 api -X POST "$GL/users" \
   --data-urlencode "username=<user>" --data-urlencode "name=<Full Name>" \
   --data-urlencode "email=<user>@<mail-domain>" \
-  --data-urlencode "password=$PASS" -d skip_confirmation=true | jq '{id,state}'
+  --data-urlencode "password@"<(printf %s "$PASS") \
+  -d skip_confirmation=true | jq '{id,state,message}'
 ```
 
 - A password given at creation is **not** flagged as expired: the account
@@ -53,7 +67,9 @@ api -X POST "$GL/users" \
 ## Reset a password — and the expiry trap
 
 ```bash
-api -X PUT "$GL/users/<id>" --data-urlencode "password=$PASS" | jq '{id}'
+PASS=$(LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 24)
+api -X PUT "$GL/users/<id>" \
+  --data-urlencode "password@"<(printf %s "$PASS") | jq '{id,message}'
 ```
 
 A password that an administrator sets **for someone else** is flagged as
@@ -198,6 +214,10 @@ security add-generic-password -U -s <instance>-gitlab-<user>-pass -a <user> \
   -j "account password, not a token" -w "$PASS"
 security find-generic-password -s <instance>-gitlab-<user>-pass -w   # read
 ```
+
+`security` takes the secret as an argument, so it is briefly visible to
+other processes on that machine; end the command with a bare `-w` instead
+to be prompted for it *(docs)*.
 
 A password opens the browser and git over HTTP; only a token opens the
 API. Hand a new user their password over a channel other than the one

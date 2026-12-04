@@ -87,7 +87,9 @@ ssh <ssh-alias> 'sudo docker exec gitlab cat /etc/gitlab/initial_root_password'
 # open https://git.<domain>, sign in as root, change the password
 ```
 
-Signup is disabled in config — create users via Admin → Users → New user.
+Signup is disabled in config — create users via Admin → Users → New user,
+or through the API (`docs/users.md`: accounts, roles, tokens, and the
+expired-password trap after an admin reset).
 
 ## Files
 
@@ -110,6 +112,8 @@ Signup is disabled in config — create users via Admin → Users → New user.
 - `docs/podman.md` — alternative deploy: GitLab CE as a rootless Podman
   container (quadlet + systemd user unit) instead of Compose
 - `docs/verify.md` — health checks
+- `docs/users.md` — administering users: create, reset a password, roles,
+  tokens, service accounts, block and delete
 - `docs/runner.md` — CI runner on the same host: rootless Podman + user
   service, group scope, which URL jobs clone from, known network issues
 - `runner/` — `gitlab-runner.service` (systemd user unit) and

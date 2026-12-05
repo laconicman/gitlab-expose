@@ -64,12 +64,15 @@ while IFS= read -r l; do
 done < labels.jsonl
 
 # 3. Verify the target sees the same set (paginated, like step 1).
-#    Both sides sort inside jq (codepoint order) and print raw names,
-#    one per line — locale-aware sort could order mixed-case names
-#    differently and fake a mismatch.
+#    Both sides reduce to sorted compact JSON of {name,color,
+#    description} — names alone would miss a pre-existing label whose
+#    color or description differs from the source (GitLab keeps the
+#    old values on a duplicate POST).
 api --paginate "$GL/groups/6/labels?per_page=100" \
-  | jq -sr 'add | map(.name) | sort | .[]' > target-labels.txt
-jq -sr 'map(.name) | sort | .[]' labels.jsonl > source-labels.txt
+  | jq -sc 'add | map({name, color, description: (.description // "")})
+            | sort_by(.name) | .[]' > target-labels.txt
+jq -sc 'map({name, color, description: (.description // "")})
+        | sort_by(.name) | .[]' labels.jsonl > source-labels.txt
 diff source-labels.txt target-labels.txt && echo TAXONOMY-MATCH
 ```
 

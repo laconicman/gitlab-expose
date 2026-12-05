@@ -9,17 +9,19 @@ each instance.
 
 This page covers listing, copying and applying labels through the REST
 API, and the group/project scoping rules that decide where a label has
-to be created to be usable. Observed on GitLab CE 19.6.2 (self-managed,
-no licence); *(docs)* marks statements taken from the GitLab
-documentation rather than tried here.
+to be created to be usable. The `api()` helper and the token-handling
+rules are in `users.md` → Setup; they apply here unchanged — a token
+reaches curl through `-K <(printf …)`, never through `-H` in the
+argument list where other local processes can read it. Observed on
+GitLab CE 19.6.2 (self-managed, no licence); *(docs)* marks statements
+taken from the GitLab documentation rather than tried here.
 
 ## Where labels live
 
 A label belongs to exactly one scope, widest first:
 
-- **Instance** — visible everywhere (`/api/v4/namespaces/:id/labels`
-  only covers groups/projects; instance labels go through
-  `/api/v4/labels`).
+- **Instance** — visible everywhere (`/api/v4/labels`; group and project
+  endpoints only cover their own scopes).
 - **Top-level group** — inherited by its subgroups and all their
   projects. This is where a taxonomy belongs: create it once and every
   project underneath can use it *(docs)*.
@@ -34,28 +36,39 @@ it *(reasoned from observed output; the endpoint returns the union)*.
 ## Copying a taxonomy between instances
 
 The recipe used to mirror the `plc-kuprim` label set onto a second
-instance: read the source, write the target, verify.
+instance: read the source, write the target, verify. Label fields go
+through JSON end to end — TSV would mangle descriptions containing
+newlines, tabs or backslashes.
 
 ```bash
-# 1. Read from the source instance (group id or url-encoded path)
-curl -s -H "PRIVATE-TOKEN: $SRC_TOKEN" \
-  "$SRC/api/v4/groups/plc-kuprim/labels?per_page=100" \
-  | jq -r '.[] | [.name, .color, (.description // "")] | @tsv' > labels.tsv
+# 1. Read every page from the source instance. GitLab answers with
+#    RFC 5988 Link headers; curl --paginate follows them, and jq -s
+#    merges the per-page arrays into one.
+SRC=https://git.<source-domain>/api/v4
+SRC_TOKEN=$(security find-generic-password -s <source>-gitlab-<admin> -w)
+curl -sS --fail-with-body --paginate \
+  -K <(printf 'header = "PRIVATE-TOKEN: %s"\n' "$SRC_TOKEN") \
+  "$SRC/groups/plc-kuprim/labels?per_page=100" \
+  | jq -c '.[] | {name, color, description: (.description // "")}' \
+  > labels.jsonl
 
-# 2. Create on the target group (here: group id 6)
-while IFS=$'\t' read -r name color desc; do
+# 2. Create each label on the target group (here: group id 6)
+while IFS= read -r l; do
   api -X POST "$GL/groups/6/labels" \
-    --data-urlencode "name=$name" --data-urlencode "color=$color" \
-    --data-urlencode "description=$desc" | jq -r '.name // .message'
-done < labels.tsv
+    -H 'Content-Type: application/json' --data "$l" \
+    | jq -r '.name // .message'
+done < labels.jsonl
 
-# 3. Verify the target sees the same set
-api "$GL/groups/6/labels?per_page=100" | jq -r '.[].name' | sort
+# 3. Verify the target sees the same set (paginated, like step 1)
+api --paginate "$GL/groups/6/labels?per_page=100" \
+  | jq -s 'add | map(.name) | sort' > target-labels.txt
+jq -r '.name' labels.jsonl | sort > source-labels.txt
+diff source-labels.txt target-labels.txt && echo TAXONOMY-MATCH
 ```
 
 - A group label needs `api` scope on both ends; project labels the same.
 - Re-running step 2 on an existing label returns `400` "Label already
-  exists" — harmless, but filter it if the loop should stay quiet.
+  exists" — harmless, but expect it if the loop is repeated.
 - `color` is a hex string (`#rrggbb`); `description` is optional but
   worth copying — it is what a newcomer reads in the label picker.
 
@@ -70,10 +83,10 @@ label visible at the project resolves:
 ```bash
 api -X POST "$GL/projects/<id>/issues" \
   --data-urlencode "title=<title>" \
-  --data-urlencode "description@-" <<'EOF' | jq '{iid,web_url,labels}'
+  --data-urlencode "description@-" \
+  -d "labels=type::feature" <<'EOF' | jq '{iid,web_url,labels}'
 <body>
 EOF
-  -d "labels=type::feature"
 
 # or change later:
 api -X PUT "$GL/projects/<id>/issues/<iid>" -d "labels=type::feature,status::doing"

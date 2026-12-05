@@ -114,6 +114,8 @@ expired-password trap after an admin reset).
 - `docs/verify.md` — health checks
 - `docs/users.md` — administering users: create, reset a password, roles,
   tokens, service accounts, block and delete
+- `docs/labels.md` — label taxonomy across instances: scopes, copying a
+  set between instances, applying labels to work items
 - `docs/runner.md` — CI runner on the same host: rootless Podman + user
   service, group scope, which URL jobs clone from, known network issues
 - `runner/` — `gitlab-runner.service` (systemd user unit) and

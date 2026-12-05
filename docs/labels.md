@@ -54,25 +54,29 @@ curl -sS --fail-with-body --paginate \
   | jq -c '.[] | {name, color, description: (.description // "")}' \
   > labels.jsonl
 
-# 2. Create each label on the target group (here: group id 6)
+# 2. Create each label on the target group (here: group id 6).
+#    `|| echo` keeps one already-existing label from aborting the loop
+#    under set -e; step 3 is the real check that everything landed.
 while IFS= read -r l; do
   api -X POST "$GL/groups/6/labels" \
     -H 'Content-Type: application/json' --data "$l" \
-    | jq -r '.name // .message'
+    | jq -r '.name // .message' || echo "FAILED: $l"
 done < labels.jsonl
 
 # 3. Verify the target sees the same set (paginated, like step 1).
-#    -sr slurps every page and -r prints raw names, one per line —
-#    the same shape jq -r '.name' gives for the source file.
+#    Both sides sort inside jq (codepoint order) and print raw names,
+#    one per line — locale-aware sort could order mixed-case names
+#    differently and fake a mismatch.
 api --paginate "$GL/groups/6/labels?per_page=100" \
   | jq -sr 'add | map(.name) | sort | .[]' > target-labels.txt
-jq -r '.name' labels.jsonl | sort > source-labels.txt
+jq -sr 'map(.name) | sort | .[]' labels.jsonl > source-labels.txt
 diff source-labels.txt target-labels.txt && echo TAXONOMY-MATCH
 ```
 
 - A group label needs `api` scope on both ends; project labels the same.
-- Re-running step 2 on an existing label returns `400` "Label already
-  exists" — harmless, but expect it if the loop is repeated.
+- Re-running step 2 on an existing label gets a `400` "Label already
+  exists" — the loop prints it and continues; step 3 confirms the
+  final state either way.
 - `color` is a hex string (`#rrggbb`); `description` is optional but
   worth copying — it is what a newcomer reads in the label picker.
 

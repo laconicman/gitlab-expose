@@ -41,9 +41,11 @@ through JSON end to end — TSV would mangle descriptions containing
 newlines, tabs or backslashes.
 
 ```bash
+set -euo pipefail   # a failed fetch must abort, not yield empty files
+
 # 1. Read every page from the source instance. GitLab answers with
-#    RFC 5988 Link headers; curl --paginate follows them, and jq -s
-#    merges the per-page arrays into one.
+#    RFC 5988 Link headers; curl --paginate follows them, and jq -c
+#    emits one JSON object per label across all pages.
 SRC=https://git.<source-domain>/api/v4
 SRC_TOKEN=$(security find-generic-password -s <source>-gitlab-<admin> -w)
 curl -sS --fail-with-body --paginate \
@@ -59,9 +61,11 @@ while IFS= read -r l; do
     | jq -r '.name // .message'
 done < labels.jsonl
 
-# 3. Verify the target sees the same set (paginated, like step 1)
+# 3. Verify the target sees the same set (paginated, like step 1).
+#    -sr slurps every page and -r prints raw names, one per line —
+#    the same shape jq -r '.name' gives for the source file.
 api --paginate "$GL/groups/6/labels?per_page=100" \
-  | jq -s 'add | map(.name) | sort' > target-labels.txt
+  | jq -sr 'add | map(.name) | sort | .[]' > target-labels.txt
 jq -r '.name' labels.jsonl | sort > source-labels.txt
 diff source-labels.txt target-labels.txt && echo TAXONOMY-MATCH
 ```

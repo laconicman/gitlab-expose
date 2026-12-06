@@ -139,11 +139,9 @@ expired-password trap after an admin reset).
   smart-HTTP doesn't chunk. Workarounds: push incrementally (each POST only
   carries new objects), use SSH over the tailnet for big pushes, or upgrade
   CF plan. Same ceiling hits LFS uploads, project imports, and CI artifacts.
-- **Container registry** is disabled (saves RAM). To enable later: set
-  `registry['enable']=true`, `registry_external_url 'https://registry.<domain>'`,
-  `registry['nginx']['listen_port']=5050`, `registry['nginx']['listen_https']=false`,
-  add a second ingress + DNS route in cloudflared — and remember registry
-  pushes have the same 100 MB cap.
+- **Container registry** is disabled in the compose file (saves RAM). What it
+  is, how to enable it, the own-domain and Tailscale-only addresses, and how
+  jobs authenticate: `docs/registry.md`.
 - **WebSockets work** through the tunnel (ActionCable/GraphQL subscriptions) —
   cloudflared proxies them natively; no config needed.
 - **CI needs a runner** — none is started by the compose file, so jobs stay

@@ -3,7 +3,7 @@
 # unit is generated from it), then: systemctl --user daemon-reload && start.
 
 [Container]
-Image=docker.io/gitlab/gitlab-ce:19.6.2-ce.0
+Image=docker.io/gitlab/gitlab-ce:19.6.4-ce.0
 ContainerName=gitlab
 # pinned: a per-user containers.conf default must not move GitLab off pasta
 Network=pasta

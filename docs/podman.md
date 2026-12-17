@@ -194,5 +194,9 @@ has no counterpart — pasta has no bridge network.
 systemctl --user status gitlab
 journalctl --user -u gitlab.service -f     # or: podman logs -f gitlab
 systemctl --user restart gitlab            # after gitlab.rb edits or an image bump
-podman pull docker.io/gitlab/gitlab-ce:<new-tag> && systemctl --user restart gitlab
+podman pull docker.io/gitlab/gitlab-ce:<new-tag>   # then bump Image= in the quadlet —
+                                                   # pull+restart alone keeps the old tag
 ```
+
+The full upgrade procedure — path stops, backup, CI pause, rollback — is
+[docs/upgrade.md](upgrade.md).

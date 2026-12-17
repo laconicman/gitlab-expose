@@ -93,7 +93,7 @@ expired-password trap after an admin reset).
 
 ## Files
 
-- `gitlab/docker-compose.yaml` — gitlab-ce 19.6.2-ce.0, `container_name: gitlab`,
+- `gitlab/docker-compose.yaml` — gitlab-ce 19.6.4-ce.0, `container_name: gitlab`,
   loopback HTTP + LAN/tailnet SSH ports, omnibus config (proxy mode, no signup,
   RAM tuning)
 - `gitlab/.env.example` → copy to `gitlab/.env`, set `GITLAB_DOMAIN` (must live

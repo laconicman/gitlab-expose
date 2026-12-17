@@ -112,6 +112,8 @@ expired-password trap after an admin reset).
 - `docs/podman.md` — alternative deploy: GitLab CE as a rootless Podman
   container (quadlet + systemd user unit) instead of Compose
 - `docs/verify.md` — health checks
+- `docs/upgrade.md` — upgrading the instance: path stops, backup, quadlet
+  tag bump, rollback
 - `docs/users.md` — administering users: create, reset a password, roles,
   tokens, service accounts, block and delete
 - `docs/labels.md` — label taxonomy across instances: scopes, copying a

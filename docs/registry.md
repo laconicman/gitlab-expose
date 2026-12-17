@@ -45,7 +45,7 @@ The GitLab side is identical in both; only `registry_external_url` and the route
 ## How jobs use it
 
 - **Pull in `image:`**. The runner pulls with the job's own token (`CI_JOB_TOKEN`); no stored credential. The job's project must be on the image project's job-token allowlist (**Settings → CI/CD → Job token permissions**), and the user who started the pipeline must be able to read the image project. Both conditions apply: a pipeline started by a bot account fails with `403` until the bot is a member (Reporter is enough) of the image project, even when the allowlist is right.
-- **Push from a job**. `podman login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" "$CI_REGISTRY"`, then push to `$CI_REGISTRY_IMAGE/...`. These variables exist only when the registry is enabled.
+- **Push from a job**. `printf %s "$CI_REGISTRY_PASSWORD" | podman login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"`, then push to `$CI_REGISTRY_IMAGE/...`. The password goes through stdin, not `-p`: an argument is readable by other processes on the runner machine while the job runs. These variables exist only when the registry is enabled.
 - **Push by hand**. Log in with a personal access token that has `write_registry` (or `api`).
 - **Pin by digest** where the image identity matters: `image: <name>@sha256:<digest>`. A tag can be moved; a digest cannot.
 - The job-token allowlist API on CE accepts projects (`target_project_id`); group entries may be unavailable, so list the consuming projects one by one.
